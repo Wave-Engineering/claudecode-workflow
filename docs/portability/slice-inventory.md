@@ -75,11 +75,15 @@ gates.**
 | 7 | S7 ready after review and checks | The first gate that decides whether a PR is ready. It needs the way to tell a person. By pilot 1, it is also where "published code was tested" belongs, once changes to the validation are controlled independently. |
 | 8 | S8 merge approval | The last gate. Qualify it before the second client holds a credential that can merge. |
 
-**When the milestone is reached (proposed reading; the maintainer decides):** the second
+**When the milestone is reached (decided by the maintainer, 2026-11-29):** the second
 client's PR holds a precheck pass on its exact head and is in front of a person for the merge
-decision. A merge that the person then makes does not show that the second client *cannot*
-merge without approval. S8's own paired test has to show that, whether or not any merge is
-made.
+decision. The pass comes from precheck run in the second client's own session; another
+agent's run on the same head doesn't count. A merge that the person then makes does not show
+that the second client *cannot* merge without approval. S8's own paired test has to show
+that, whether or not any merge is made.
+
+The [`precheck` status](../precheck-status.md) has no field that names the session that ran
+precheck. Showing whose run the pass came from takes other evidence.
 
 Pilot 1 argues for choosing the git hook or server wherever a safeguard in S1, S2 or S7 can
 live there, because that serves every client at once. Which enforcement and which
