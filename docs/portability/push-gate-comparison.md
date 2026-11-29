@@ -139,6 +139,11 @@ without the pass marker, every push it can read that would update a protected or
 branch. It reads only a plain `git push` or `git -C <path> push`, and the marker's other
 defects are unchanged. The findings above describe the code and text at `77847bc`.
 
+**Corrected 2026-11-29 (#1472):** where this document mentions a bypass for the session's
+credential, in the evidence table and in disagreement 6, it rests on a reading that missed a
+second ruleset on `main`. That one asks for a pull request and reports no bypass. See the
+[correction in the first assessor's step 4](push-gate-babelfish.md#4-keep-protected-refs-safe).
+
 ## Agreed changes to the method
 
 All eight are agreed by both assessors. They are in method v0.2, which pilot 2 is assessed
