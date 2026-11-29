@@ -108,7 +108,9 @@ against the script, with no remote ref checked.
 
 ## Candidate changes to the method
 
-To be decided after pilot 2. Items marked *both* were agreed in the exchange.
+Those agreed go into the template before pilot 2, which is assessed against the revised
+version. The method's section on changes after the pilots covers both pilots. Items marked
+*both* were agreed in the exchange.
 
 1. Before assessing, write down the guarantee and its required strength, and measure the
    verdict against that. Where the kit's text claims more than the mechanism does, judge the
