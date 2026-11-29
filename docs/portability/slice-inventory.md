@@ -93,7 +93,7 @@ credentials to use is left to the design of those slices.
 | 10 | S11 identity | The three chat and delegation slices need it. |
 | 11 | S12 messages | In one trial the second client used the existing chat tool with no code change, so the gap may be small. |
 | 12 | S15 attention, the rest | S13 and S17 need a way to reach a person. S7 may already have brought part of it forward. |
-| 13 | S13 waking an idle agent | Needed before agents can work without someone relaying. Pilot 2 found no failure alert in either client. |
+| 13 | S13 waking an idle agent | Needed before agents can work without someone relaying. Pilot 2 found no failure alert at the required strength in either client. |
 | 14 | S14 tracked questions | Delegated work depends on decisions coming back reliably. |
 | 15 | S9 untested-push reminder | Late on purpose: pilot 1 found it is not a safeguard, and S7 carries the guarantee. It may be retired instead. |
 | 16 | S16 design | Mostly written instructions, so it may work largely as it is. That is untested. |

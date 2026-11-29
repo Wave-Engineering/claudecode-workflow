@@ -9,8 +9,8 @@ merge check, the paired test, where the slice ends, and what each verdict covers
 were added after the second assessor's final review. The text as frozen is at `e947511`.
 
 **Limitation:** the script harness behind the *tested (script)* results was not preserved in
-the repository, so those probes cannot be rerun from it. The two shell regression tests are
-in the repository.
+the repository, so those probes cannot be rerun from it. The shell regression tests are in
+the repository.
 
 **Label key.** *tested (client)*: observed in a live session of the configuration below.
 *tested (script)*: observed by feeding synthetic hook payloads to the pinned scripts, or by
@@ -63,7 +63,7 @@ steps 4 and 5 because the kit's text credits the gate with the first.
 `git-detect.sh` (shared with the secret scan), `metrics.sh`, the settings registration, the
 `.claude-project.md` toolchain lines, `~/.claude/declared-toolchains.md`, a marker file
 `/tmp/claude-tests-ran-<session id>`, the environment settings `PUSH_GATE_DISABLED`,
-`PUSH_GATE_EXTRA_BRANCH_RE` and `WAVE_FLIGHT_ID`, two shell regression tests, forge branch
+`PUSH_GATE_EXTRA_BRANCH_RE` and `WAVE_FLIGHT_ID`, three shell regression tests, forge branch
 rules, and CI.
 
 **Depends on** (*inferred*): install and hook registration. G1 depends on forge rules, and
@@ -99,8 +99,11 @@ script harness, `echo pytest`, `pytest --version` and listing a file named `run-
 also created it. A piped `pytest`, a reported `exit=1` and reading a README did not.
 *tested (script)*
 
-Both shell regression tests pass at the pinned code. *tested (script)* `validate.sh` runs
-them. *documented: `scripts/ci/validate.sh`*
+Two of the three shell regression tests, `test_push_gate_working_branches.sh` and
+`test_push_gate_wave_aware.sh`, pass at the pinned code. *tested (script)* I did not run the
+third, `test_test_sentinel_detection.sh`, which tests the recorder. The second assessor
+reports running all three. `validate.sh` runs every script under `tests/regression/`.
+*documented: `scripts/ci/validate.sh`*
 
 ## Shared steps
 
