@@ -256,7 +256,8 @@ check BLOCK "bash -c \"git push origin :scratch-1\""
 # a refused delete names the approved path
 check_reason "git push origin --delete main" "git push <remote> --delete <branch>" "core.sshCommand" "ask the user" "its own Bash call"
 check_reason "cd /tmp && git push origin --delete x" "git push <remote> --delete <branch>" "core.sshCommand" "ask the user" "its own Bash call"
-check_reason "cd /tmp && git push origin main" "Cannot push untested code" # unreadable: the test reason
+# unreadable: the test reason, which must not read as "tests will open a protected branch" (#1468)
+check_reason "cd /tmp && git push origin main" "Cannot push untested code" "except to a protected or release branch" "tested or not"
 # #1464: a repo we do not configure declares its test command in a per-user file, and the refusal says where
 # shellcheck disable=SC2088  # the tilde is literal text in the message
 check_reason "git push origin v1.0.0" "~/.claude/declared-toolchains.md" "post-tool-test-sentinel.sh"
