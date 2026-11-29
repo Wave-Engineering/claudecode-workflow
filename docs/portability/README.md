@@ -1,0 +1,29 @@
+# Portability assessments
+
+How the kit judges, slice by slice, what it would take to work under more than one agent
+tool. (#1466)
+
+| Document | What it holds |
+|---|---|
+| [assessment-method.md](assessment-method.md) | The method. Start here. |
+| [slice-inventory.md](slice-inventory.md) | The slices and a proposed order |
+| **Pilot 1, publishing tested code** | |
+| [push-gate-babelfish.md](push-gate-babelfish.md) | First assessor, on Claude Code |
+| [push-gate-semaphore.md](push-gate-semaphore.md) | Second assessor, on Codex |
+| [push-gate-comparison.md](push-gate-comparison.md) | Where they agreed, disagreed and settled |
+| **Pilot 2, waking an idle agent** | |
+| [wake-up.md](wake-up.md) | Shared contract, Claude Code, review and disagreements |
+| [wake-codex.md](wake-codex.md) | The Codex configuration, by the second assessor |
+
+The assessments are dated records. They describe the code and configurations named in them,
+on 2026-11-29, and are not updated as the kit changes.
+
+## Files named here that are not in this repository
+
+| Name | Where it is |
+|---|---|
+| `scripts/codex-crewchat-wake`, `docs/codex-crewchat-prototype.md` | The prototype wake bridge and its notes, **uncommitted in the second assessor's checkout**. The script assessed has SHA-256 `b54bd20382cd2b03bf55f23d6b0bcefd9d1518378a94afb606f88e3a10acfb4d`. So pilot 2's Codex evidence cannot be rerun from this repository. |
+| `waiter.py`, `doorbell.py` | The installed `crewchat-clients` package, version 0.4.1, from the `mattermost-crew` repository |
+| `~/.claude/declared-toolchains.md`, `~/.claude/logs/context-metrics.jsonl` | Files a user's own installation reads or writes |
+| `run-tests.sh` | A made-up filename used in one probe |
+| `bridge-probe.py` | The harness used to check the bridge: an attachment to a chat message, and a copy in the first assessor's session scratch directory. See the review in [wake-up.md](wake-up.md). |
