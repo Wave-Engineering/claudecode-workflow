@@ -129,16 +129,19 @@ _git_push_dir() {
 # by name. A version tag is not a branch and keeps the test-run rule, so releases push.
 GIT_PROTECTED_BRANCH_RE='^(main|master|develop|trunk|release|release/.*)$'
 
-# Succeeds when a wildcard destination can match a protected branch, by its short or its
-# full name. `release/1.*` matches the pattern above as written; the rest are tried as
-# globs against the names.
+# Succeeds when a wildcard destination could match a protected branch, by its short or its
+# full name. The fixed names are tried against the pattern. For release/<anything> the
+# test is on the text before the first `*`: if that could begin such a name, it counts.
+# That errs toward refusing (any pattern starting with `*` counts).
 _git_wildcard_hits_protected() {
-	local pattern="$1" name short
-	short="${pattern#refs/heads/}"
-	[[ "${short#heads/}" =~ $GIT_PROTECTED_BRANCH_RE ]] && return 0
-	for name in main master develop trunk release release/x; do
-		# shellcheck disable=SC2053 # the right side is meant as a glob
-		[[ "$name" == $pattern || "heads/$name" == $pattern || "refs/heads/$name" == $pattern ]] && return 0
+	local pattern="$1" name base lead
+	lead="${pattern%%\**}"
+	for base in "" heads/ refs/heads/; do
+		for name in main master develop trunk release; do
+			# shellcheck disable=SC2053 # the right side is meant as a glob
+			[[ "$base$name" == $pattern ]] && return 0
+		done
+		[[ "${base}release/" == "$lead"* || "$lead" == "${base}release/"* ]] && return 0
 	done
 	return 1
 }

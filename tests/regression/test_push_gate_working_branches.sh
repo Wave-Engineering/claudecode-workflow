@@ -265,7 +265,7 @@ check_reason "cd /tmp/x && git push origin feature/1-a" "git -C <plain path> pus
 
 # a git-detect.sh older than the gate (mid-./install) blocks; it must not fail open.
 # Two ages: one from before the ref names, one lacking only the #1468 protected check.
-for old_cut in '/^# Refs a push is never EXEMPT for/,$d' '/^# What an agent never pushes to, tested or not/,/^}/d'; do
+for old_cut in '/^# Refs a push is never EXEMPT for/,$d' '/^git_push_protected_update() {$/,/^}/d'; do
 	old_dir=$(mktemp -d)
 	cp "$GATE" "$old_dir/"
 	sed "$old_cut" "$REPO_DIR/scripts/hooks/workflow/git-detect.sh" >"$old_dir/git-detect.sh"
@@ -325,6 +325,10 @@ check BLOCK "git push origin refs/*:refs/*"
 check BLOCK "git push origin refs/heads/ma*:refs/heads/ma*"
 check BLOCK "git push origin rel*:rel*"
 check BLOCK "git push origin release/2.*:release/2.*"
+check BLOCK "git push origin refs/heads/rel*/hotfix:refs/heads/rel*/hotfix"
+check BLOCK "git push origin */2.0:*/2.0"
+check BLOCK "git push origin release*/a:release*/a"
+check PASS "git push origin refs/heads/release-notes/*:refs/heads/release-notes/*"
 check PASS "git push origin refs/heads/feature/*:refs/heads/feature/*"
 check PASS "git push origin refs/tags/*:refs/tags/*"
 # a trailing shell comment is not a refspec
