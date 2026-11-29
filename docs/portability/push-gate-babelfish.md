@@ -213,10 +213,10 @@ So the expectation in this step that no layer stops a plain push to `main` is **
 What this account still supports:
 
 - **`main`:** the server gap is at the merge. Nothing found here makes a merge wait for the
-  maintainer. *inferred*
+  maintainer. *inferred; not tried*
 - **New `v*` tags and `release/*`:** G1 covers these too. None of the four rulesets
   restricts creating a `v*` tag or writing to `release/*`. Whether any other control does
-  was not established. *inferred*
+  was not established. *inferred; not tried*
 
 The technical verdict does not change, as it never rested on the forge.
 
