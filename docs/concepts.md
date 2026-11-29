@@ -119,7 +119,7 @@ The kit enforces several workflows that cannot be skipped. These exist because o
 
 **The rule:** Testing gates the PR/MR, not the push. An agent pushes its own working branch (`feature/`, `fix/`, `chore/`, `doc/`) freely, as a plain `git push <remote> <branch>`. Local tests must pass before any compound or unusual push, and before a PR/MR is marked ready (CI's verdict for the pushed HEAD counts). An agent never pushes to a protected or release branch, tested or not: a change reaches one only through a merged PR/MR. This is non-negotiable regardless of time pressure or session state.
 
-**Why it exists:** Pushing untested code wastes CI resources, blocks shared pipelines, and creates false signal for other developers. A failed CI run that could have been caught locally costs the team far more time than the seconds it takes to run `./scripts/ci/validate.sh`. Claude enforces this at the PR/MR: `/precheck` reads CI's verdict for the pushed HEAD and runs local validation where CI doesn't cover it, and the push hook refuses every push to a protected or release branch that it can read (it does not parse compound or quoted commands).
+**Why it exists:** Pushing untested code wastes CI resources, blocks shared pipelines, and creates false signal for other developers. A failed CI run that could have been caught locally costs the team far more time than the seconds it takes to run `./scripts/ci/validate.sh`. Claude enforces this at the PR/MR: `/precheck` reads CI's verdict for the pushed HEAD and runs local validation where CI doesn't cover it, and the push hook refuses every push to a protected or release branch that it can read (only a plain `git push` or `git -C <path> push`).
 
 ### Post-Compaction Re-Engagement
 

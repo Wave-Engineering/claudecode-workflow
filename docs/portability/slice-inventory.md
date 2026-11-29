@@ -66,7 +66,7 @@ gates.**
 
 | Order | Slice | Why here |
 |---|---|---|
-| 1 | S1 protected branches | Needs no second client, and limits what every later step can damage. Pilot 1 found that the push hook let updates through once its marker existed (since #1468 it refuses those it can read, but not compound or quoted commands), and that the forge reports a bypass for the credential used. Any other client given such a credential would inherit it. **Start the design of S2's client-independent check alongside it:** that part waits for nothing. |
+| 1 | S1 protected branches | Needs no second client, and limits what every later step can damage. Pilot 1 found that the push hook let updates through once its marker existed (since #1468 it refuses those it can read, which is only a plain push command), and that the forge reports a bypass for the credential used. Any other client given such a credential would inherit it. **Start the design of S2's client-independent check alongside it:** that part waits for nothing. |
 | 2 | S3 install, minimal | Only enough to try anything client-specific, without disturbing a configuration that other sessions share |
 | 3 | S4 safeguards loaded, minimal | Before relying on a safeguard under a new client, the user has to be able to see that it is there. Identifying what actually ran mattered in both pilots. |
 | 4 | S5 rules at session start, minimal | The second client has to know the rules before it works under them. |

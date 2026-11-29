@@ -28,10 +28,11 @@ are worth keeping apart:
   can read that would update `main`, `master`, `develop`, `trunk`, `release` or `release/*`: in any
   refspec spelling, with any flags, through `HEAD` or a push with no refspec while such a branch is
   checked out, and through `--all`, `--mirror` or `:`. Working and integration branches, other
-  branches and version tags behave as before. It still does no shell parsing, so a compound or
-  quoted command (`cd x && git push origin main`) needs only a test run: the server's branch
-  protection is what enforces the rule there. The match is by branch name, not by what the forge
-  protects.
+  branches and version tags behave as before. It reads only `git push …` or `git -C <path> push …`
+  as one line with no shell syntax. Anything else (a prefix such as `sudo` or `/usr/bin/git`, other
+  git options such as `-c`, or a compound or quoted command like `cd x && git push origin main`)
+  needs only a test run: the server's branch protection is what enforces the rule there. The match
+  is by branch name, not by what the forge protects.
 
 - **The push test gate reads a per-user declaration for repos we do not configure** (#1464).
   The sentinel counted only its built-in pattern and the repo's own `.claude-project.md`, so in

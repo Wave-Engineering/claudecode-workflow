@@ -4,11 +4,13 @@
 #
 # An agent never pushes to a protected or release branch, tested or not (#1468). A push
 # this hook can read that would update one is refused before anything else is considered
-# (git_push_protected_update, git-detect.sh). It does NOT refuse a command it cannot
-# read: compound or quoted shapes (`cd x && git push origin main`, `bash -c "…"`), or a
-# bare push that git's configuration sends elsewhere. Those only need the test run
-# below. The server's branch protection is what enforces the rule for them, so this
-# hook is not by itself proof that nothing reached a protected branch.
+# (git_push_protected_update, git-detect.sh). It READS ONLY `git push …` or
+# `git -C <plain path> push …`, as one line with no shell syntax. It does NOT refuse any
+# other shape: a prefix (`sudo`, `VAR=…`, `/usr/bin/git`), other git global options
+# (`-c`, `--no-pager`), compound or quoted commands (`cd x && git push origin main`,
+# `bash -c "…"`), or a bare push that git's configuration sends elsewhere. Those only
+# need the test run below. The server's branch protection is what enforces the rule for
+# them, so this hook is not by itself proof that nothing reached a protected branch.
 #
 # Otherwise it blocks git push if no test/lint/validate command has run this session.
 # Tracks via a session-scoped sentinel file.
@@ -33,7 +35,8 @@
 # no working-branch prefix (#1364). If the target is protected, a release ref or a tag
 # (GIT_PROTECTED_DELETE_RE, git_push_delete_protected), it is refused outright, test run
 # or not: having run tests says nothing about deleting `main`. Other delete shapes fall
-# back to the test-run rule; the forge's branch and tag protection is their backstop.
+# back to the test-run rule, except one the hook can read that names a protected branch,
+# which is refused (#1468). The forge's branch and tag protection is the backstop.
 #
 # Must stay bash-3.2-safe (stock macOS): no `${x,,}`, no `mapfile`, no negative indices.
 #
@@ -183,7 +186,7 @@ _exempt_plain_push() {
 
 _delete_reason=$(
 	cat <<'TXT'
-This branch delete was refused. A delete needs no test run when it is ONE plain command deleting ONE branch that is not protected or a release ref: `git push <remote> --delete <branch>` or `git push <remote> :<branch>`, run as its own Bash call: no `cd … &&`, no `VAR=… git`, no `bash -c`, one branch per push. Put a remote's SSH key in `git config core.sshCommand '…'` once, not on the push line. A plain delete of a protected or release ref (main, master, develop, trunk, HEAD, release, release-*/release_*/release/*, stable, production, prod, gh-pages, version names like 1.2.3 or v1.2.3, any tag, qualified refs/…) is refused even after tests, and other shapes fall back to the test-run rule. Either way an agent never deletes one: ask the user. Do not delete it through the forge's API instead.
+This branch delete was refused. A delete needs no test run when it is ONE plain command deleting ONE branch that is not protected or a release ref: `git push <remote> --delete <branch>` or `git push <remote> :<branch>`, run as its own Bash call: no `cd … &&`, no `VAR=… git`, no `bash -c`, one branch per push. Put a remote's SSH key in `git config core.sshCommand '…'` once, not on the push line. A plain delete of a protected or release ref (main, master, develop, trunk, HEAD, release, release-*/release_*/release/*, stable, production, prod, gh-pages, version names like 1.2.3 or v1.2.3, any tag, qualified refs/…) is refused even after tests, and other shapes fall back to the test-run rule (one the gate can read that names a protected branch is still refused). Either way an agent never deletes one: ask the user. Do not delete it through the forge's API instead.
 TXT
 )
 _block_delete() {

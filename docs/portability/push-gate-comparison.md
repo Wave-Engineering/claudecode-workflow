@@ -136,8 +136,8 @@ settle by picking one side. *documented: CLAUDE.md at `77847bc`*
 **Decided 2026-11-29 (#1468):** the maintainer keeps it forbidden, tested or not. The
 change for #1468 corrects the first sentence and makes the push hook refuse, with or
 without the pass marker, every push it can read that would update a protected or release
-branch. It does not read compound or quoted commands, and the marker's other defects are
-unchanged. The findings above describe the code and text at `77847bc`.
+branch. It reads only a plain `git push` or `git -C <path> push`, and the marker's other
+defects are unchanged. The findings above describe the code and text at `77847bc`.
 
 ## Agreed changes to the method
 

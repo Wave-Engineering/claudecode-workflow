@@ -129,13 +129,28 @@ _git_push_dir() {
 # by name. A version tag is not a branch and keeps the test-run rule, so releases push.
 GIT_PROTECTED_BRANCH_RE='^(main|master|develop|trunk|release|release/.*)$'
 
+# Succeeds when a wildcard destination can match a protected branch, by its short or its
+# full name. `release/1.*` matches the pattern above as written; the rest are tried as
+# globs against the names.
+_git_wildcard_hits_protected() {
+	local pattern="$1" name short
+	short="${pattern#refs/heads/}"
+	[[ "${short#heads/}" =~ $GIT_PROTECTED_BRANCH_RE ]] && return 0
+	for name in main master develop trunk release release/x; do
+		# shellcheck disable=SC2053 # the right side is meant as a glob
+		[[ "$name" == $pattern || "heads/$name" == $pattern || "refs/heads/$name" == $pattern ]] && return 0
+	done
+	return 1
+}
+
 # git_push_protected_update <cwd> <command> succeeds, and prints what it would update,
 # when a push this function can READ would update a protected branch. Readable means one
 # line with no shell syntax, after the tail pipe and redirections a plain push may carry:
 # `git [-C <path>] push …`. Any flags are accepted, because a flag must not hide the
 # destination. A destination of HEAD, or no refspec at all, means the checked-out branch.
-# Everything else returns 1 (no shell parsing): compound or quoted commands, and a bare
-# push that git's configuration sends somewhere other than the checked-out branch.
+# Everything else returns 1 (no shell parsing): a prefix (sudo, VAR=…, /usr/bin/git),
+# other git global options, compound or quoted commands, and a bare push that git's
+# configuration sends somewhere other than the checked-out branch.
 git_push_protected_update() {
 	local cwd="$1" cmd="$2" tok dst branch remote="" first=2 skip=0 refs=0 tags=0 head=0
 	local -a toks
@@ -162,6 +177,7 @@ git_push_protected_update() {
 			continue
 		fi
 		case "$tok" in
+		\#*) break ;; # a trailing shell comment: bash passes git none of it
 		--all | --branches | --mirror)
 			printf 'every branch, by %s\n' "$tok"
 			return 0
@@ -188,12 +204,12 @@ git_push_protected_update() {
 		fi
 		dst="${dst##*:}"
 		dst="${dst#+}"
-		dst="${dst#refs/heads/}"
-		dst="${dst#heads/}"
-		if [[ "$dst" == "*" ]]; then
-			printf 'every branch, by a wildcard refspec\n'
+		if [[ "$dst" == *\** ]] && _git_wildcard_hits_protected "$dst"; then
+			printf 'protected branches, by the wildcard %s\n' "$dst"
 			return 0
 		fi
+		dst="${dst#refs/heads/}"
+		dst="${dst#heads/}"
 		if [[ "$dst" == "HEAD" || "$dst" == "@" ]]; then
 			head=1
 			continue
