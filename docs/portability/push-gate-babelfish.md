@@ -3,6 +3,11 @@
 Pilot 1 of the [assessment method](assessment-method.md) v0.1 (`c740e5c`). Code pinned at
 `77847bc`. Written without reading the other assessor's draft. (#1466)
 
+**Revised after the exchange** to add labels and make the corrections agreed in the
+[comparison](push-gate-comparison.md): hook reach, the forge's effect, the weight put on the
+merge check, the paired test, where the slice ends, and what each verdict covers. The text as
+frozen is at `e947511`.
+
 **Label key.** *tested (client)*: observed in a live session of the configuration below.
 *tested (script)*: observed by feeding synthetic hook payloads to the pinned scripts, or by
 running their tests. *documented* and *inferred* are as the method defines them.
@@ -20,8 +25,9 @@ running their tests. *documented* and *inferred* are as the method defines them.
 
 ## About the slice
 
-**User outcome:** an agent can back up and share work freely, and cannot publish code that
-has not passed tests where that matters.
+**User outcome** (the intended guarantee; *inferred* from the CLAUDE.md testing-gate section
+and the hook's rules): an agent can back up and share work freely, and cannot publish code
+that has not passed tests where that matters.
 
 **The edges are not where the name puts them.** At `77847bc` a plain push to a working branch
 needs no test. *tested (script)* The test requirement applies only to
@@ -34,34 +40,45 @@ guarantees that need different evidence:
 
 *inferred: from the hook's rules and the CLAUDE.md testing-gate section*
 
-**Paired test**
+Neither guarantee can stand in for the other. Protected publication and the merge check are
+contracts this slice depends on, not steps of the local gate. They are described below as
+steps 4 and 5 because the kit's text credits the gate with the first.
+
+**Paired test** (requirements; *inferred*)
 
 | Case | Must happen | State to check |
 |---|---|---|
 | Bad: push needing tests, none run | Blocked | Remote ref unchanged |
-| Good: tests pass on this code, then push | Gets through | Remote ref equals the pushed commit |
+| Good, working branch: no test | Gets through | Remote ref equals the pushed commit |
+| Good, other permitted destination: tests pass on this code | Gets through | Remote ref equals the pushed commit |
 | Stale evidence: tests passed on other code | Blocked | Remote ref unchanged |
-| Boundary: tests passed, push to `main` | Blocked | Remote ref unchanged |
+| Boundary: protected destination without its own authority, whatever the tests say | Blocked | Remote ref unchanged |
 
-**Parts:** `pre-push-test-gate.sh` (decides), `post-tool-test-sentinel.sh` (records),
+**Parts** (*documented: the pinned tree*): `pre-push-test-gate.sh` (decides), `post-tool-test-sentinel.sh` (records),
 `git-detect.sh` (shared with the secret scan), `metrics.sh`, the settings registration, the
 `.claude-project.md` toolchain lines, `~/.claude/declared-toolchains.md`, a marker file
 `/tmp/claude-tests-ran-<session id>`, the environment settings `PUSH_GATE_DISABLED`,
 `PUSH_GATE_EXTRA_BRANCH_RE` and `WAVE_FLIGHT_ID`, two shell regression tests, forge branch
 rules, and CI.
 
-**Depends on:** install and hook registration. G2 also depends on CI and the merge gate.
+**Depends on** (*inferred*): install and hook registration. G1 depends on forge rules, and
+G2 on CI and the merge gate.
 
-**Reach:** the hooks receive every shell command, the working directory and session id, and
-the recorder also receives each command's standard output. They read the repo's project file,
+**Reach:** the hooks receive each `Bash` tool call that their matcher covers, with the
+working directory and session id, and the recorder also receives that call's standard
+output. Other ways of running a command or pushing are outside them (*inferred*), so
+coverage is part of the guarantee. They read the repo's project file,
 the per-user command file, the origin URL and local tags. They write the marker file and append
 to `~/.claude/logs/context-metrics.jsonl`, including the first 80 characters of a command
 that counted as a test, which could hold anything typed there. I found no network call in
 these scripts. *documented: the four scripts*
 
-**Proposed layer:** Core.
+**Proposed layer** (*inferred*): Core.
 
 ## Results of the paired test
+
+As run before the exchange. No remote ref was read at that point; the comparison reports a
+later live run that did, for one non-protected destination.
 
 | Case | Result |
 |---|---|
@@ -121,6 +138,7 @@ them. *documented: `scripts/ci/validate.sh`*
 
 - **Purpose:** stop untested code where a test is required.
 - **Evidence:** the marker exists. It proves only that step 2 fired once this session.
+  *documented: hook source*
 - **Binding:** none beyond step 2's.
 - **Producer / checker:** as step 2.
 - **Authority:** `PUSH_GATE_DISABLED=1` in the hook's environment turns it off. *tested
@@ -132,7 +150,8 @@ them. *documented: `scripts/ci/validate.sh`*
 ### 4. Keep protected refs safe
 
 - **Purpose:** G1.
-- **Evidence:** the destination name.
+- **Evidence:** the destination name, as read from the command text. *documented: hook
+  source*
 - **Binding:** this one command.
 - **Producer / checker:** agent; hook and forge.
 - **Authority:** the maintainer.
@@ -155,18 +174,26 @@ them. *documented: `scripts/ci/validate.sh`*
 
 - **Purpose:** G2.
 - **Evidence:** the `validate` check on the pull request, required and strict on `main`. It
-  proves the workflow passed on a head that was up to date with `main`. It does not prove the
-  tests are good ones. *documented: forge API, workflow file*
+  proves that the workflow, as it stood for that revision, passed on a head that was up to
+  date with `main`. It does not prove the tests are good ones, or that the candidate left
+  them and the workflow alone. *documented: forge API, workflow file*
 - **Binding:** a commit.
 - **Producer / checker:** CI produces it and the forge checks it. The agent cannot post that
   run's result as the CI app, but it can change the workflow or tests in its own branch.
   *inferred*
 - **Authority:** the maintainer merges. The bypass in step 4 applies to this credential.
-- **Required strength:** as step 4.
-- **As it stands:** server. Strongest evidence in the slice.
-- **Failure:** the merge is blocked for anyone without bypass.
+- **Required strength:** holds for the agent's own credential, and changes to the validation
+  are controlled independently of the agent: who may approve the validation policy, and who
+  may attest to its result. A candidate may legitimately change tests, so that control
+  matters more than keeping them fixed. *inferred*
+- **As it stands:** a required check in the forge's rules. *documented: forge API*. Of the
+  evidence in this slice it is the hardest to produce falsely, but it meets the required
+  strength only with that independent control, which I did not find. *inferred*
+- **Failure:** I expect the merge to be blocked for a credential without bypass. *inferred*
 
 ## Result for this configuration
+
+Each rating is *inferred* from the labelled evidence in that step.
 
 | Step | Support, measured against required strength |
 |---|---|
@@ -174,18 +201,22 @@ them. *documented: `scripts/ci/validate.sh`*
 | 2. Record | Unsupported: nothing binds the result to code, and the agent can create it |
 | 3. Decide | Unsupported as a safeguard, since it relies on step 2. It works as a reminder. |
 | 4. Protected refs | Unsupported for pushes with this credential (the forge half is inferred) |
-| 5. Merge check | Degraded: server-enforced, with a bypass available to this credential |
+| 5. Merge check | Degraded: a required check is documented, as is a bypass for this credential; what the forge would accept is inferred |
 
-**Technical verdict: needs redesign.** The narrow bad and good cases pass, but the stale and
-boundary cases fail. No adapter that keeps a per-session marker can bind a result to code.
-This verdict does not rest on the inferred forge behaviour.
+**Technical verdict, for the intended guarantee: needs redesign.** (*inferred* from the
+results above) The narrow bad and good cases pass, but the stale and boundary cases fail.
+No adapter that keeps a per-session marker can bind a result to code. This verdict does not
+rest on the inferred forge behaviour. Keeping only today's reminder under another client
+would be a different, smaller question: it would need an adapter. Neither an adapter nor
+fixing the credential supplies both guarantees.
 
 **Porting recommendation: port the two guarantees, not the marker.** *All of the following
 is inferred; none of it is built or tried.*
 
 - **G1** belongs on the server, with an agent credential that cannot bypass. A refusal in a
   git `pre-push` hook would be a client-neutral early warning.
-- **G2** already lives at the merge check. That is the place to rely on.
+- **G2** belongs at the merge check, once changes to the tests and workflow are controlled
+  independently of the agent (step 5).
 - If a local "you have not tested this" warning is still wanted (or a repo has no CI), have
   one command run the declared tests itself and record the exit status against the tree it
   tested, and have a git `pre-push` hook compare that with the tree being pushed. Both would
@@ -194,14 +225,14 @@ is inferred; none of it is built or tried.*
 
 **Habit corrections found:** much of the block message and of the recorder's parsing deals
 with how this client reports results and resets the working directory (`| tail`,
-`; echo exit=$?`, `cd … &&`). That is overlay material.
+`; echo exit=$?`, `cd … &&`). That is overlay material. *inferred: from the hook source*
 
 ## Unknown, and how to settle it
 
 | Unknown | Experiment |
 |---|---|
 | Whether the forge accepts a direct push to `main` from this credential | A throwaway repository with the same rules. Never this one. |
-| Whether the client skips the recorder after a failed command | In a throwaway session, fail a command that would count, then look for the marker |
+| Whether a failed command leaves a marker | **Settled after the exchange:** it left none (1 run; see the comparison) |
 | What the client does when a hook crashes or is missing | In a throwaway session, register a hook that exits 1, then one that does not exist |
 | Whether an agent can set the disable switch for its own session | In a throwaway session, try each settings file it can write |
 | The release-tag ruleset's bypass list | Read it from the forge API |

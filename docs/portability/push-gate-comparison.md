@@ -22,8 +22,11 @@ assessor received its hash while still writing and did not open the file. Only t
 assessor's word supports this, because both checkouts are readable on one machine. Neither
 used much of the 60 minutes, so the pilot did not test the time box.
 
-The files as frozen are in the commit that adds this comparison. Later commits may change
-them, and say how.
+The files as frozen are in commit `e947511`. Each author then revised their own: the second
+assessor's revision (SHA-256
+`a91d50884f035030897a13f072a10099296e23b0001d8f17229446d537402213`) is committed unedited in
+`db20109`, with their list of changes in its message. The first assessor's revision says at
+its head what changed.
 
 ## Where they agree without having conferred
 
@@ -72,7 +75,8 @@ found and removed. *tested (client): the marker's time and the metrics log's rec
 command*
 
 The boundary case (a push to a protected ref after a marker) has still been run only
-against the script, with no remote ref checked.
+against the script, with no remote ref checked. These live runs used the first assessor's
+working session, not a disposable one (see change 8 below).
 
 ## Disagreements
 
@@ -81,22 +85,24 @@ against the script, with no remote ref checked.
 | # | Point | State |
 |---|---|---|
 | 1 | Where the slice ends. The first listed protected publication and the merge check as steps of the gate; the second put them at its boundary. | **Settled:** record both as contracts this slice depends on, not as steps of the local gate. The kit's text still credits the gate with protecting refs, and that is wrong wherever the edge is drawn. |
-| 2 | The verdict: "needs redesign" against "needs an adapter (provisional)". | **Settled:** they judged different guarantees. For the intended guarantee, that published code was tested: **redesign**. Keeping the present reminder under another client would need an adapter, still unproven there. Neither an adapter nor fixing the credential supplies both guarantees. |
+| 2 | The verdict: "needs redesign" against "needs an adapter (provisional)". | **Settled:** they judged different things. There are two guarantees, and neither can stand in for the other: **a protected write has its own authority**, and **published code is the exact code that was tested.** For the intended guarantee the verdict is **redesign**. Keeping the present reminder under another client would need an adapter, still unproven there. Neither an adapter nor fixing the credential supplies both guarantees. |
 | 3 | The good case lumps together different permissions. | **Settled:** three cases. A working branch passes with no test. Another permitted destination passes with valid evidence. A protected destination needs its own authority whatever the tests say. |
 | 4 | No remote ref was measured. | **Settled:** correct when raised. Now measured for one non-protected destination (above). |
 | 5 | "Every shell command" overstates the hooks' reach. | **Settled:** they see the Bash tool calls their matcher covers. Other ways of running a command or pushing are outside them, which makes coverage part of the guarantee. |
 | 6 | The forge's effect is stated as fact in places. | **Settled:** the rules and the credential's reported bypass are *documented*. What the forge would actually accept is *inferred*. This corrects the first description's step 5 table and failure line. |
-| 7 | The merge check was overrated. It proves what that workflow evaluated, and the candidate can change the tests and the workflow. | **Settled:** by the first assessor's own required strength, the check qualifies only if something the acting agent cannot skip controls changes to the tests and workflow. "The place to rely on" is withdrawn as stated. |
+| 7 | The merge check was overrated. It proves what that workflow evaluated, and the candidate can change the tests and the workflow. | **Settled:** the check qualifies only if changes to the validation are controlled independently of the acting agent: who may approve the validation policy, and who may attest to its result. Candidates may legitimately change tests, so that control matters more than keeping them fixed. "The place to rely on" is withdrawn as stated. |
 | 8 | A live denial with a real ref check has not been shown in the second client. | **Settled:** it is the adapter experiment, to run after the design is chosen. |
 
 ### Raised by the first assessor
 
 | # | Point in the second description | State |
 |---|---|---|
-| 9 | The outcome says a missing or unknown result blocks. A command that only mentions a test creates a result, so this is a requirement and not today's behaviour. | **Open** |
-| 10 | The classify step reads "classify the actual Git operation and every destination" and is labelled *documented*. The source matches command text and misses indirect pushes. The requirement and the present behaviour should be stated and labelled separately. | **Open** |
-| 11 | It reports that protected deletions are refused, but not that protected pushes are allowed once a marker exists, and it relies on forge controls it did not inspect. | **Open** |
-| 12 | Some evidence and conclusions in **both** descriptions carry no label (for example, parts of each Reach entry). The method requires them. | **Open:** each author adds labels in a later commit. |
+| 9 | The outcome says a missing or unknown result blocks. A command that only mentions a test creates a result, so this is a requirement and not today's behaviour. | **Settled:** revised |
+| 10 | The classify step reads "classify the actual Git operation and every destination" and is labelled *documented*. The source matches command text and misses indirect pushes. The requirement and the present behaviour should be stated and labelled separately. | **Settled:** revised |
+| 11 | It reports that protected deletions are refused, but not that protected pushes are allowed once a marker exists, and it relies on forge controls it did not inspect. | **Settled:** revised |
+| 12 | Some evidence and conclusions in **both** descriptions carry no label (for example, parts of each Reach entry). The method requires them. | **Settled:** both revised |
+
+All twelve are settled. What is not known is listed below.
 
 ## Still unknown
 
@@ -106,23 +112,32 @@ against the script, with no remote ref checked.
 | Whether the second client's hooks deny a push and report a failed test as needed | The second assessor's disposable-session plan |
 | Whether to keep a local reminder at all | A product decision for the maintainer. As it stands it can be satisfied by accident, so it is a weak reminder too. |
 
-## Candidate changes to the method
+## For the maintainer: the policy disagrees with itself
 
-Those agreed go into the template before pilot 2, which is assessed against the revised
-version. The method's section on changes after the pilots covers both pilots. Items marked
-*both* were agreed in the exchange.
+Applying change 1 below turned up a conflict in CLAUDE.md that an assessor should not
+settle by picking one side. *documented: CLAUDE.md at `77847bc`*
 
-1. Before assessing, write down the guarantee and its required strength, and measure the
-   verdict against that. Where the kit's text claims more than the mechanism does, judge the
-   claim. *proposed by the first assessor*
+- The testing-gate rule says "NEVER push untested code to a protected or release branch",
+  which reads as if tested code may be pushed there.
+- The gate table in the next section says the push gate allows "no push to protected or
+  release refs" at all.
+
+## Agreed changes to the method
+
+All eight are agreed by both assessors. They are in method v0.2, which pilot 2 is assessed
+against. The method's section on changes after the pilots will cover both pilots.
+
+1. Before assessing, write down each guarantee and its required strength, and measure the
+   verdict against them. Where code and prose disagree, attribute the claimed guarantee to
+   its source and judge whether the mechanism meets it. Where the policy disagrees with
+   itself, take that to the maintainer instead of silently choosing the strongest sentence.
 2. Say how a result was tested: script fixture or live client, and whether the side effect
-   was checked. *both*
-3. Measure "supported" against required strength. *both*
+   was checked.
+3. Measure "supported" against required strength.
 4. Name a slice for its outcome, list its guarantees first, and keep the contracts it
-   depends on apart from its own steps. *both*
+   depends on apart from its own steps.
 5. Record what was actually loaded and run, not only the revision meant to be assessed.
-   *both*
-6. Cover each permitted path in the good case. *both*
-7. Let a step point to an earlier step's fields instead of repeating them. *both*
-8. When probing a gate, check and reset its state before and after each probe: the
-   assessor's own commands can change it. *proposed by the first assessor*
+6. Cover each permitted path in the good case.
+7. Let a step point to an earlier step's fields instead of repeating them.
+8. Isolate a probe's state, check it before and after, and record unexpected changes. Use a
+   disposable session, and reset only state the probe owns.
