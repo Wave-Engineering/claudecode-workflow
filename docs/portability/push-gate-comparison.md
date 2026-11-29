@@ -56,7 +56,7 @@ Each entry carries the label its author's description gives it.
 |---|---|
 | A command that only mentions a test satisfies the gate. *tested (client and script)* | Codex is unsupported today as configured: no gate adapter is installed. *inferred, from the configuration inspected* |
 | After a marker, updates of `main` and tag pushes are allowed (*tested (script)*), against the kit's own text (*documented*) | Codex documents hooks for failed shell commands. *documented: the Codex hooks page* |
-| Forge settings that report a bypass for the session's credential. *documented: forge API; what the forge would accept is inferred* | A confirmed failure and an unknown completion must remain distinguishable, and neither supplies a passing result. *a requirement, not evidence* |
+| Forge settings that report a bypass for the session's credential. *documented: forge API; what the forge would accept is inferred* (Incomplete: see the [correction](push-gate-babelfish.md#4-keep-protected-refs-safe), 2026-11-29.) | A confirmed failure and an unknown completion must remain distinguishable, and neither supplies a passing result. *a requirement, not evidence* |
 | Pushes through an alias or script are not seen. *tested (script)* | A plan for a paired test in the second client. *a proposal, not run* |
 | The metrics log's reach (*documented: the scripts*), and installed hooks that differ from the pinned ones (*documented: `diff`, `cmp`*) | |
 
@@ -100,7 +100,7 @@ working session, not a disposable one (see change 8 below).
 | 3 | The good case lumps together different permissions. | **Settled:** three cases. A working branch passes with no test. Another permitted destination passes with valid evidence. A protected destination needs its own authority whatever the tests say. |
 | 4 | No remote ref was measured. | **Settled:** correct when raised. Now measured for one non-protected destination (above). |
 | 5 | "Every shell command" overstates the hooks' reach. | **Settled:** they see the Bash tool calls their matcher covers. Other ways of running a command or pushing are outside them, which makes coverage part of the guarantee. |
-| 6 | The forge's effect is stated as fact in places. | **Settled:** the rules and the credential's reported bypass are *documented*. What the forge would actually accept is *inferred*. This corrects the first description's step 5 table and failure line. |
+| 6 | The forge's effect is stated as fact in places. | **Settled:** the rules and the credential's reported bypass are *documented*. What the forge would actually accept is *inferred*. This corrects the first description's step 5 table and failure line. (Incomplete: see the [correction](push-gate-babelfish.md#4-keep-protected-refs-safe), 2026-11-29.) |
 | 7 | The merge check was overrated. It proves what that workflow evaluated, and the candidate can change the tests and the workflow. | **Settled:** the check qualifies only if changes to the validation are controlled independently of the acting agent: who may approve the validation policy, and who may attest to its result. Candidates may legitimately change tests, so that control matters more than keeping them fixed. "The place to rely on" is withdrawn as stated. |
 | 8 | A live denial with a real ref check has not been shown in the second client. | **Settled:** it is the adapter experiment, to run after the design is chosen. |
 

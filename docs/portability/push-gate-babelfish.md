@@ -189,8 +189,11 @@ same day:
 | `Release tags immutable (v*)` (organization) | `v*` tags | deletion, non-fast-forward | never |
 | `Kahuna sandbox (kahuna/*)` (repository) | `kahuna/**` | non-fast-forward | never |
 
-*documented: forge API responses*. None had changed since 2026-08-18, so all of this was
-already in place during the pilot. *documented: each ruleset's last-update time*
+*documented: forge API responses*. The bypass lists of `Default branch AI reviews` and the
+`v*` ruleset are empty. *documented: the same responses*
+
+None of the four rulesets had changed since 2026-08-18. *documented: each ruleset's
+last-update time* So all four were already in place during the pilot. *inferred*
 
 - GitHub aggregates the rules of every ruleset on a branch, together with classic branch
   protection, and all of them apply. *documented: GitHub's "About rulesets" page*
@@ -207,9 +210,15 @@ already in place during the pilot. *documented: each ruleset's last-update time*
   *documented: forge API responses*. Only this repository was read.
 
 So the expectation in this step that no layer stops a plain push to `main` is **withdrawn**.
-The server gap this account supports is at the merge: nothing found here makes it wait for
-the maintainer. *inferred* The technical verdict does not change, as it never rested on the
-forge.
+What this account still supports:
+
+- **`main`:** the server gap is at the merge. Nothing found here makes a merge wait for the
+  maintainer. *inferred*
+- **New `v*` tags and `release/*`:** G1 covers these too. None of the four rulesets
+  restricts creating a `v*` tag or writing to `release/*`. Whether any other control does
+  was not established. *inferred*
+
+The technical verdict does not change, as it never rested on the forge.
 
 ### 5. Require tests before merge
 
