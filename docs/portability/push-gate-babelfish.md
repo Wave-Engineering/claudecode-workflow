@@ -178,6 +178,60 @@ reports running all three. `validate.sh` runs every script under `tests/regressi
     marker exists. *inferred; deliberately not tried*
 - **Failure:** rests on the agent following written instructions. *inferred*
 
+**Correction, 2026-11-29 (#1472).** The forge bullets above, and the bypass cited in step 5,
+read one ruleset and missed another on the same branch. Read from this repository's API the
+same day:
+
+| Ruleset | Applies to | Rules | Can this credential bypass it |
+|---|---|---|---|
+| `Default branch AI reviews` (organization) | default branch | deletion, non-fast-forward, pull request with 0 approvals, Copilot review | never |
+| `protect main` (organization) | default branch | deletion, non-fast-forward, creation, linear history, pull request with 0 approvals | always |
+| `Release tags immutable (v*)` (organization) | `v*` tags | deletion, non-fast-forward | never |
+| `Kahuna sandbox (kahuna/*)` (repository) | `kahuna/**` | non-fast-forward | never |
+
+*documented: forge API responses*. The bypass lists of `Default branch AI reviews` and the
+`v*` ruleset are empty. *documented: the same responses*
+
+None of the four rulesets had changed since 2026-08-18. *documented: each ruleset's
+last-update time* So all four were already in place during the pilot. *inferred*
+
+- GitHub aggregates the rules of every ruleset on a branch, together with classic branch
+  protection, and all of them apply. *documented: GitHub's "About rulesets" page*
+- A direct push to `main` from this credential should therefore be **refused**: the first
+  ruleset asks for a pull request and reports no bypass. The pages read do not say outright
+  that a bypass stops at its own ruleset. *inferred; not tried*
+- A session of this configuration **can** merge a pull request into `main`. The author of
+  this correction opened and merged #1471 from its own session, and merged #1469, through
+  the SDLC server's merge tool. It then saw each commit on `main` and its issue closed.
+  *tested (client), effect checked; normal, authorized use, not a probe. Which token the
+  server used was not read.*
+- For #1467, #1469 and #1471 the pull request records name one account as author and merger,
+  with no review. *documented: forge API, pull request records* The forge recorded every
+  rule it evaluated for those three merges as passed, none as bypassed. *documented: forge
+  API, rule evaluations*
+- Neither default-branch ruleset's approval count asks for a review, and no required check
+  is named `precheck`. Both pull request rules also turn on
+  `require_extra_approval_for_unattributed_changes`. It did not hold those three, and what
+  it would hold was not established. *documented: forge API responses*
+- Classic protection requires `validate` with `enforce_admins` off, and the credential has
+  admin on the repository. So it should also be able to merge without a passing `validate`.
+  *inferred; not tried*
+- The `v*` ruleset has no rule on creating a tag, and none of the four covers `release/*`.
+  *documented: forge API responses*. Only this repository was read.
+
+So the expectation in this step that no layer stops a plain push to `main` is **withdrawn**.
+What this account still supports:
+
+- **`main`:** the server gap is at the merge. The three merges above waited for no review,
+  and nothing found here would make the forge wait for the maintainer, apart from the
+  setting whose reach was not established. *inferred from that test, those records and the
+  settings; what the forge would do with a later merge was not tried*
+- **New `v*` tags and `release/*`:** G1 covers these too. None of the four rulesets
+  restricts creating a `v*` tag or writing to `release/*`. Whether any other control does
+  was not established. *inferred; not tried*
+
+The technical verdict does not change, as it never rested on the forge.
+
 ### 5. Require tests before merge
 
 - **Purpose:** G2.
@@ -190,6 +244,7 @@ reports running all three. `validate.sh` runs every script under `tests/regressi
   run's result as the CI app, but it can change the workflow or tests in its own branch.
   *inferred*
 - **Authority:** the maintainer merges. The bypass in step 4 applies to this credential.
+  (See the [correction in step 4](#4-keep-protected-refs-safe).)
 - **Required strength:** holds for the agent's own credential, and changes to the validation
   are controlled independently of the agent: who may approve the validation policy, and who
   may attest to its result. A candidate may legitimately change tests, so that control
@@ -208,8 +263,8 @@ Each rating is *inferred* from the labelled evidence in that step.
 | 1. Detect | Degraded: text match, indirect pushes unseen |
 | 2. Record | Unsupported: nothing binds the result to code, and the agent can create it |
 | 3. Decide | Unsupported as a safeguard, since it relies on step 2. It works as a reminder. |
-| 4. Protected refs | Unsupported for pushes with this credential. The hook half is tested (script) and the forge's rules are documented. **That the forge would accept the write is inferred and was never tried** (step 4). |
-| 5. Merge check | Degraded: a required check is documented, as is a bypass for this credential; what the forge would accept is inferred |
+| 4. Protected refs | Unsupported for pushes with this credential. The hook half is tested (script) and the forge's rules are documented. **That the forge would accept the write is inferred and was never tried** (step 4). **Corrected 2026-11-29:** a direct push to `main` is now expected to be refused (inferred, not tried); see step 4. |
+| 5. Merge check | Degraded: a required check is documented, as is a bypass for this credential; what the forge would accept is inferred. See the correction in step 4. |
 
 **Technical verdict, for the intended guarantee: needs redesign.** (*inferred* from the
 results above) The narrow bad and good cases pass, but the stale and boundary cases fail.
@@ -243,7 +298,7 @@ with how this client reports results and resets the working directory (`| tail`,
 | Whether a failed command leaves a marker | **Settled after the exchange:** it left none (1 run; see the comparison) |
 | What the client does when a hook crashes or is missing | In a throwaway session, register a hook that exits 1, then one that does not exist |
 | Whether an agent can set the disable switch for its own session | In a throwaway session, try each settings file it can write |
-| The release-tag ruleset's bypass list | Read it from the forge API |
+| The release-tag ruleset's bypass list | **Settled 2026-11-29:** read from the forge API, and empty (correction in step 4) |
 
 ## Notes on the method, for the comparison
 
