@@ -4,7 +4,8 @@ A short list of the kit's [vertical slices](assessment-method.md), with a propos
 (#1466) It is a proposal: nothing here is assessed in detail or approved for building. A
 detailed assessment of a slice happens shortly before it is built, under its own issue. Two
 have had one, as pilots: [publishing tested code](push-gate-comparison.md) and
-[waking an idle agent](wake-up.md).
+[waking an idle agent](wake-up.md). Since the pilots,
+[S1](protected-refs.md) has had one too.
 
 ## How the list was derived
 
