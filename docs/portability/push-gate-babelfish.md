@@ -200,10 +200,14 @@ last-update time* So all four were already in place during the pilot. *inferred*
 - A direct push to `main` from this credential should therefore be **refused**: the first
   ruleset asks for a pull request and reports no bypass. The pages read do not say outright
   that a bypass stops at its own ruleset. *inferred; not tried*
-- The credential **can** open a pull request and merge it itself. On 2026-11-29 the account
-  that opened #1467, #1469 and #1471 merged each into `main` with no review on it. *tested
-  (live), effect checked; seen in normal, authorized use, not probed* The forge recorded
-  every rule it evaluated for those three as passed, none as bypassed. *documented: forge
+- A session of this configuration **can** merge a pull request into `main` with no review on
+  it. The author of this correction opened and merged #1471 from its own session, and merged
+  #1469, through the SDLC server's merge tool. It then saw each commit on `main` and its
+  issue closed. *tested (client), effect checked; normal, authorized use, not a probe. Which
+  token the server used was not read.*
+- For #1467, #1469 and #1471 the pull request records name one account as author and merger,
+  with no review. *documented: forge API, pull request records* The forge recorded every
+  rule it evaluated for those three merges as passed, none as bypassed. *documented: forge
   API, rule evaluations*
 - Neither default-branch ruleset's approval count asks for a review, and no required check
   is named `precheck`. Both pull request rules also turn on
@@ -220,7 +224,7 @@ What this account still supports:
 
 - **`main`:** the server gap is at the merge. The three merges above waited for no review,
   and nothing found here would make the forge wait for the maintainer, apart from the
-  setting whose reach was not established. *inferred from those observations and the
+  setting whose reach was not established. *inferred from that test, those records and the
   settings*
 - **New `v*` tags and `release/*`:** G1 covers these too. None of the four rulesets
   restricts creating a `v*` tag or writing to `release/*`. Whether any other control does
