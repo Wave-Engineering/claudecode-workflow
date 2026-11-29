@@ -152,7 +152,7 @@ Also:
 | # | Point | State |
 |---|---|---|
 | 1 | W3 as corrected | **Open** |
-| 2 | The verdict. The Codex section says "needs an adapter, provisional". I say the missing half of W2 belongs in the shared contract. Her four separate effects argue for tracking them in one place. | **Open** |
+| 2 | The verdict. The Codex section says "needs an adapter, provisional". I say the missing half of W2 belongs in the shared contract. The four separate effects argue for tracking them in one place. | **Open** |
 | 3 | The Codex section should say what the review found: when the bridge stops, nothing wakes the agent until a person restarts it, and pending wakes are lost; and one missed acknowledgment holds back all later wakes. | **Open** |
 | 4 | Method: "needs redesign" is defined for a step that assumes one tool, or that no adapter can keep. It does not plainly cover a guarantee that is missing everywhere, including in the client the step was built on. | **Open** |
 
