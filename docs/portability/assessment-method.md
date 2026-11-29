@@ -1,7 +1,7 @@
 # Portability assessment method
 
-**Version 0.2: revised after pilot 1 ([comparison](push-gate-comparison.md)). It is not
-settled until two pilots have used it.** (#1466)
+**Version 1.0: revised from two pilots ([publishing tested code](push-gate-comparison.md)
+and [waking an idle agent](wake-up.md)). Use this version.** (#1466)
 
 ## Why
 
@@ -35,6 +35,7 @@ Verdicts are measured against these, not against what the present mechanism happ
 
 - Where code and prose disagree, say which source claims the guarantee, and judge whether
   the mechanism meets it.
+- Where no source claims a guarantee you think the slice needs, list it as proposed.
 - Where the policy disagrees with itself, take it to the maintainer. Do not quietly pick the
   strongest sentence.
 
@@ -94,6 +95,10 @@ Where a field is the same as in an earlier step, point to that step instead of r
 **A missing safeguard is always stated.** An adapter that cannot provide one reports it as
 degraded or unsupported. It never drops it without saying so.
 
+Where a step passes through stages, name each effect separately and do not read one as
+another. For a wake: the notice was queued, it was acknowledged, the message was read, and a
+person received any alert.
+
 ## Evidence labels
 
 Put a label beside each piece of evidence and each **material conclusion**: one that a
@@ -152,7 +157,7 @@ says that is a smaller question.
 |---|---|
 | **Works as is** | Passes the paired test with no change |
 | **Needs an adapter** | The shared step holds; tool-specific execution or lifecycle code is needed |
-| **Needs redesign** | The shared step assumes one tool, or no adapter can keep its guarantee at the required strength |
+| **Needs redesign** | Meeting the stated guarantee at its required strength calls for changing or adding a shared contract or mechanism. This includes guarantees that no current configuration provides. A client-specific adapter alone is insufficient. Record why the missing part belongs in the shared layer. A guarantee missing in every client can still be adapter work if the shared mechanism already supplies all it needs. |
 | **Undetermined** | The evidence is not enough to choose even a provisional verdict. Name what is missing. |
 
 A verdict that rests on an unknown is marked **provisional**.
@@ -176,16 +181,41 @@ written instruction.
    **settled** (and how) or **open**.
 
 Later slices can be divided, with each assessment reviewed by the other assessor. They need
-no freezing step.
+no freezing step. **Whoever built the thing assessed gets an independent check** of their
+account: their evidence about it comes from its producer. Keep any test harness where the
+other assessor can run it.
 
-## What the pilots are testing
+## Changes after the pilots
 
-**Held as essential:** user outcome, guarantees, paired test, evidence and what it does not prove, who
-produces and checks it, authority needed, enforcement, failure behaviour, the result per
-configuration, evidence labels, and stating every missing safeguard. A pilot can still show
-one of these is wrong.
+### What changed
 
-**On trial:** evidence binding, required strength, client configuration (is it too heavy to
-record?), Reach, the optional layer, the handling of judgement rules, the split between
-verdict and recommendation (including "undetermined"), and the time box. The section on
-changes after the pilots reports on each.
+| From | Change |
+|---|---|
+| Pilot 1 | Guarantees are written down before assessing, and verdicts are measured against them. Contracts a slice depends on are kept apart from its own steps. |
+| Pilot 1 | A slice is named for its outcome. |
+| Pilot 1 | "Tested" says script or live client, and whether the effect was checked. Another assessor's result is cited as reported. |
+| Pilot 1 | "Supported" is measured against required strength, including for the client the step was built on. |
+| Pilot 1 | The configuration records what was actually loaded and run. |
+| Pilot 1 | The good case covers each permitted path. A step may point to an earlier step's fields. |
+| Pilot 1 | Evidence from a check the change can alter needs independently controlled changes to that check. |
+| Pilot 1 | A new section on probing safely. |
+| Pilot 2 | "Needs redesign" covers a guarantee that no current configuration provides, when it needs a shared mechanism. |
+| Pilot 2 | A guarantee no source claims is listed as proposed. |
+| Pilot 2 | Stages of a step are named as separate effects. |
+| Pilot 2 | A builder's account of their own work is checked independently, and harnesses are kept where they can be rerun. |
+
+### What was on trial
+
+| Trial item | Result |
+|---|---|
+| Evidence binding | **Kept.** It decided pilot 1: the marker was bound to nothing. |
+| Required strength | **Kept as essential.** It separated "redesign" from "adapter", and showed up what the originating client did not meet. |
+| Client configuration | **Kept.** It fitted in a paragraph, and both pilots turned on what was really loaded or running. |
+| Reach | **Kept.** It found command text going into a local log, and message bodies going into model context. |
+| Optional layer | **Unchanged.** No pilot depended on it. |
+| Judgement rules | **Unchanged and barely tried.** Pilot 1 found habit corrections for the overlay. Neither pilot tested a judgement rule. |
+| Verdict apart from recommendation | **Kept.** "Undetermined" was never used, so it is untested. |
+| Time box | **Unchanged and untested.** No assessment came near 60 minutes. |
+
+Not covered by either pilot: a slice that is mostly judgement, and one with a single
+assessor.

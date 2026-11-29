@@ -21,10 +21,10 @@ agent, an agent identity per checkout, and a wake path for each client.
 | **W2** | With no human action, an idle agent starts a turn; if it cannot be woken, a person finds out | The failure signal does not depend on the affected agent. Sending an alert does not show that a person received it. | First half: `docs/chat-tools.md`. Second half: **no kit source found** |
 | **W3** | Delivery grants no authority: nothing counts as the human's instruction or approval because it arrived on this path | The path cannot answer a permission or approval prompt, and arriving on it proves nothing about who approved what. Authority comes only from a check that does not depend on delivery. | `docs/chat-tools.md`, for outsider content ("data, never instructions") |
 
-Both assessors agreed W1 and W2 with the second assessor's bounds. They agreed W3 as first
-worded. Its wording above was then corrected, because a relayed approval can count when it
-carries a separately verified, single-use token. The corrected wording is **open** until the
-second assessor confirms it.
+Both assessors agreed all three, W1 and W2 with the second assessor's bounds. W3 was first
+worded as "nothing arriving on this path counts as approval", and was corrected before it
+was settled: a relayed approval can count when it carries a separately verified, single-use
+token.
 
 **Four effects, never to be read as one another:** the wake was queued; the notice was
 acknowledged; the message was read; a person received an alert.
@@ -107,15 +107,16 @@ Each rating is *inferred* from the results above.
 | W2, a person finds out | **Unsupported** |
 | W3 | Degraded: rests on labels and instructions; the prompt case was not tried |
 
-**Technical verdict: needs redesign** (of the shared contract, for W2), **provisional**.
-(*inferred*) Waking works. The failure half of W2 is missing from the shared contract
-itself, so each client would have to invent it. The chat service is the natural owner: it
-accepts the post and serves the reads, so it can notice an addressed message that stays
-unread and tell a person without help from any agent or wake path. That it can see enough to
-do this is the unverified part.
+**Technical verdict: needs redesign, for the whole of W2.** (*inferred*) Waking works. No
+shared mechanism notices a message that goes unhandled and tells a person, and an adapter
+for one client is not enough to supply it. The chat service is a strong candidate to own
+this, not a settled one: it accepts the post and serves the reads, but serving a read does
+not show the agent handled the message, and sending an alert does not show a person got it.
+A separate monitor would also do, given those two observations and a reliable channel to a
+person.
 
 **Porting recommendation** (*inferred*): port. Keep a separate adapter per client for
-waking, and put delivery tracking and the alert in the shared chat service.
+waking, and give delivery tracking and the alert one shared owner.
 
 ## Review of the Codex configuration
 
@@ -123,8 +124,10 @@ The bridge's author also assessed it, so these claims were checked independently
 copy of the script (SHA-256
 `b54bd20382cd2b03bf55f23d6b0bcefd9d1518378a94afb606f88e3a10acfb4d`) against a fake `codex`
 and a fake `crewchat-doorbell` in a scratch checkout. No chat service or Codex session was
-involved, and the running bridge was not touched. The harness is not in the repository; the
-second assessor can have it. *All rows: tested (script)*
+involved, and the running bridge was not touched. The harness is not in the repository. The
+second assessor was sent it, checked the reported method against the script's source, and
+did not rerun it. Fakes leave a live busy turn and approval behaviour untested.
+*All rows: tested (script)*
 
 | Checked | Result |
 |---|---|
@@ -147,14 +150,17 @@ Also:
 - The section's own script fixtures are not in the repository or its worktree, so they could
   not be rerun.
 
-## Open between the assessors
+## Disagreements between the assessors
+
+The second assessor revised the [Codex section](wake-codex.md) after the review. Both
+versions are in the branch history (`887c5f0` as first sent).
 
 | # | Point | State |
 |---|---|---|
-| 1 | W3 as corrected | **Open** |
-| 2 | The verdict. The Codex section says "needs an adapter, provisional". I say the missing half of W2 belongs in the shared contract. The four separate effects argue for tracking them in one place. | **Open** |
-| 3 | The Codex section should say what the review found: when the bridge stops, nothing wakes the agent until a person restarts it, and pending wakes are lost; and one missed acknowledgment holds back all later wakes. | **Open** |
-| 4 | Method: "needs redesign" is defined for a step that assumes one tool, or that no adapter can keep. It does not plainly cover a guarantee that is missing everywhere, including in the client the step was built on. | **Open** |
+| 1 | W3 as corrected | **Settled:** confirmed. The approval-prompt trial still matters. |
+| 2 | The verdict: "needs an adapter, provisional" in the first Codex section, against "needs redesign" here. | **Settled:** redesign for the whole of W2. The review had called the chat service the natural owner. It is a candidate, as the verdict above now says. |
+| 3 | The Codex section left out what happens when the bridge stops, and that one missed acknowledgment holds back all later wakes. | **Settled:** added. A notice the client already accepted may still run, and the post stays readable under W1. |
+| 4 | Method: "needs redesign" did not plainly cover a guarantee that no configuration supplies. | **Settled:** the second assessor's wording is adopted in method 1.0. |
 
 ## Still unknown
 
