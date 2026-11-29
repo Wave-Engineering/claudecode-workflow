@@ -35,7 +35,8 @@ Verdicts are measured against these, not against what the present mechanism happ
 
 - Where code and prose disagree, say which source claims the guarantee, and judge whether
   the mechanism meets it.
-- Where no source claims a guarantee you think the slice needs, list it as proposed.
+- Where you find no authoritative source for a guarantee you think the slice needs, list it
+  as proposed, and record who you propose should own it, if you know.
 - Where the policy disagrees with itself, take it to the maintainer. Do not quietly pick the
   strongest sentence.
 
@@ -95,9 +96,9 @@ Where a field is the same as in an earlier step, point to that step instead of r
 **A missing safeguard is always stated.** An adapter that cannot provide one reports it as
 degraded or unsupported. It never drops it without saying so.
 
-Where a step passes through stages, name each effect separately and do not read one as
-another. For a wake: the notice was queued, it was acknowledged, the message was read, and a
-person received any alert.
+Where one effect of a step could be mistaken for another, name each separately. For a wake:
+the notice was queued, it was acknowledged, the message was read, and a person received any
+alert.
 
 ## Evidence labels
 
@@ -182,8 +183,11 @@ written instruction.
 
 Later slices can be divided, with each assessment reviewed by the other assessor. They need
 no freezing step. **Whoever built the thing assessed gets an independent check** of their
-account: their evidence about it comes from its producer. Keep any test harness where the
-other assessor can run it.
+account: their evidence about it comes from its producer.
+
+**Keep any test harness reproducible:** the harness, the exact input it was pointed at (such
+as a file's SHA-256), how it was run, and the effects expected. Where an assessor's own test
+fixture was not preserved, record that as a limitation.
 
 ## Changes after the pilots
 
@@ -200,17 +204,18 @@ other assessor can run it.
 | Pilot 1 | Evidence from a check the change can alter needs independently controlled changes to that check. |
 | Pilot 1 | A new section on probing safely. |
 | Pilot 2 | "Needs redesign" covers a guarantee that no current configuration provides, when it needs a shared mechanism. |
-| Pilot 2 | A guarantee no source claims is listed as proposed. |
-| Pilot 2 | Stages of a step are named as separate effects. |
-| Pilot 2 | A builder's account of their own work is checked independently, and harnesses are kept where they can be rerun. |
+| Pilot 2 | A guarantee with no authoritative source found is listed as proposed. |
+| Pilot 2 | Effects that could be mistaken for one another are named separately. |
+| Pilot 2 | A builder's account of their own work is checked independently. |
+| Pilot 2 | Harnesses are kept reproducible, and a lost fixture is recorded. Neither pilot's own probes met this. |
 
 ### What was on trial
 
 | Trial item | Result |
 |---|---|
-| Evidence binding | **Kept.** It decided pilot 1: the marker was bound to nothing. |
+| Evidence binding | **Kept.** It decided pilot 1: the marker was bound to a session, and to none of the code being pushed. |
 | Required strength | **Kept as essential.** It separated "redesign" from "adapter", and showed up what the originating client did not meet. |
-| Client configuration | **Kept.** It fitted in a paragraph, and both pilots turned on what was really loaded or running. |
+| Client configuration | **Kept.** It fitted in a paragraph, and identifying what actually ran mattered. Pilot 1 found installed hooks that differed from the pinned ones. In pilot 2 the second client's bridge process and file version were observed, but that those bytes were what it had loaded was only inferred. |
 | Reach | **Kept.** It found command text going into a local log, and message bodies going into model context. |
 | Optional layer | **Unchanged.** No pilot depended on it. |
 | Judgement rules | **Unchanged and barely tried.** Pilot 1 found habit corrections for the overlay. Neither pilot tested a judgement rule. |

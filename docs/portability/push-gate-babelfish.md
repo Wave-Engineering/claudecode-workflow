@@ -5,8 +5,12 @@ Pilot 1 of the [assessment method](assessment-method.md) v0.1 (`c740e5c`). Code 
 
 **Revised after the exchange** to add labels and make the corrections agreed in the
 [comparison](push-gate-comparison.md): hook reach, the forge's effect, the weight put on the
-merge check, the paired test, where the slice ends, and what each verdict covers. The text as
-frozen is at `e947511`.
+merge check, the paired test, where the slice ends, and what each verdict covers. Some labels
+were added after the second assessor's final review. The text as frozen is at `e947511`.
+
+**Limitation:** the script harness behind the *tested (script)* results was not preserved in
+the repository, so those probes cannot be rerun from it. The two shell regression tests are
+in the repository.
 
 **Label key.** *tested (client)*: observed in a live session of the configuration below.
 *tested (script)*: observed by feeding synthetic hook payloads to the pinned scripts, or by
@@ -14,7 +18,8 @@ running their tests. *documented* and *inferred* are as the method defines them.
 
 ## Configuration assessed
 
-- Claude Code 2.1.332, command line, Linux.
+- Claude Code 2.1.332, command line, Linux. *tested (client): `claude --version`, the same
+  day*
 - Permission mode `bypassPermissions`, so no human prompt sits between the agent and a push.
   No `sandbox` key in user settings. *documented: user settings*
 - Hooks registered on `PreToolUse` and `PostToolUse` for `Bash`.
@@ -200,7 +205,7 @@ Each rating is *inferred* from the labelled evidence in that step.
 | 1. Detect | Degraded: text match, indirect pushes unseen |
 | 2. Record | Unsupported: nothing binds the result to code, and the agent can create it |
 | 3. Decide | Unsupported as a safeguard, since it relies on step 2. It works as a reminder. |
-| 4. Protected refs | Unsupported for pushes with this credential (the forge half is inferred) |
+| 4. Protected refs | Unsupported for pushes with this credential. The hook half is tested (script) and the forge's rules are documented. **That the forge would accept the write is inferred and was never tried** (step 4). |
 | 5. Merge check | Degraded: a required check is documented, as is a bypass for this credential; what the forge would accept is inferred |
 
 **Technical verdict, for the intended guarantee: needs redesign.** (*inferred* from the

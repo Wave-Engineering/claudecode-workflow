@@ -56,7 +56,9 @@ supplies it at the required strength. *inferred, from the two assessments*
 ## Claude Code configuration
 
 - Claude Code 2.1.332, command line, Linux, permission mode `bypassPermissions`.
-- `crewchat-waiter` from `crewchat-clients` 0.4.1, the version the kit pins.
+  *tested (live client): `claude --version`; documented: user settings*
+- `crewchat-waiter` from `crewchat-clients` 0.4.1, the version the kit pins. *tested (live
+  client): the installed package's own metadata; documented: the kit's pin*
 - The hook script `crewchat-waiter.sh` is registered on `SessionStart` and `Stop` with
   `asyncRewake` and a timeout of 1,814,400 seconds (21 days). The installed script matches
   `77847bc`. *documented: user settings, `cmp`*
@@ -69,24 +71,25 @@ so sends it to the model provider. *documented: `waiter.py`; tested (live client
 ### Results
 
 Delivery times come from the session's transcript, compared with each message's send time,
-for five wakes in one session on 2026-11-29. *tested (live client, effect checked: each
+for six wakes in one session on 2026-11-29. *tested (live client, effect checked: each
 notice reached the agent)*
 
 | State when the message was sent | Wakes | Delay |
 |---|---|---|
 | Idle: the turn had ended | 3 | 1.1 s, 1.0 s, 3.3 s |
 | Busy, in a turn the human had started | 1, delivered inside that turn | 1.1 s |
-| Busy, in a turn that a wake had started | 1, delivered about a second after that turn ended | 160.4 s |
+| Busy, in a turn that a wake had started | 2, each delivered about a second after that turn ended | 160.4 s, 19.6 s |
 
 - **No waiter runs during a turn that a wake started.** One check during such a turn found
   the waiter's lock free. *tested (live client, 1 check)* The waiter exits in order to wake,
-  and the `Stop` hook starts the next. *documented: `waiter.py`* A message sent in that gap
-  waited until the turn ended. *tested (live client, 1 run; the last row)*
+  and the `Stop` hook starts the next. *documented: `waiter.py`* Messages sent during such
+  turns waited until each turn ended. *tested (live client, 2 runs, one message each; the
+  last row)*
   `docs/chat-tools.md` says a busy agent gets the event inside the turn it is in. **That
   held for a turn the human started and not for one a wake started.**
-- **The wake does not know what has been read.** The agent had already read the delayed
-  message from chat during that turn, and was still woken for it afterwards. *tested (live
-  client, 1 run)* So a wake does not show that a message is unread, and a read does not
+- **The wake does not know what has been read.** In the first of those runs the agent had
+  already read the message from chat during the turn, and was still woken for it afterwards.
+  *tested (live client, 1 run)* So a wake does not show that a message is unread, and a read does not
   cancel a pending wake.
 - Reading a delivered message again by its ID worked. *tested (live client, effect checked,
   1 run)*
@@ -129,10 +132,19 @@ The bridge's author also assessed it, so these claims were checked independently
 copy of the script (SHA-256
 `b54bd20382cd2b03bf55f23d6b0bcefd9d1518378a94afb606f88e3a10acfb4d`) against a fake `codex`
 and a fake `crewchat-doorbell` in a scratch checkout. No chat service or Codex session was
-involved, and the running bridge was not touched. The harness is not in the repository. The
-second assessor was sent it, checked the reported method against the script's source, and
-did not rerun it. Fakes leave a live busy turn and approval behaviour untested.
-*All rows: tested (script)*
+involved, and the running bridge was not touched. The second assessor was sent the harness,
+checked the reported method against the script's source, and did not rerun it. Fakes leave a
+live busy turn and approval behaviour untested.
+*All rows: tested (script, effect checked: what the fake `codex` logged as queued, the
+bridge's exit state and output, and whether the doorbell child was still alive). These are
+effects in the harness, not in Codex.*
+
+**To reproduce:** `python3 -I bridge-probe.py <copy of the bridge> <empty work directory>`,
+with the harness at SHA-256
+`cd2b45a0cc57de140e8d7debf334678979af59b9455e4397a60a419ea0ab5caf`. The rows below are the
+expected effects. **Limitation:** neither the harness nor the bridge is in the repository.
+The harness is attached to the chat message that sent it. The other copy is in a session
+scratch directory, which a cleanup can delete.
 
 | Checked | Result |
 |---|---|
@@ -172,7 +184,7 @@ versions are in the branch history (`887c5f0` as first sent).
 | Unknown | How to settle it |
 |---|---|
 | Whether a wake can touch an open approval prompt, in either client | In a disposable session with a prompt open, send a wake and check that the guarded action has not run |
-| Whether every message sent while no waiter is running arrives later, including a burst of them | In a disposable session, send several during a wake-started turn and check each arrives. One has been seen to. |
+| Whether every message sent while no waiter is running arrives later, including a burst of them | In a disposable session, send several during one wake-started turn and check each arrives. Two single messages, in separate turns, have been seen to. |
 | Whether a lost wake is ever recovered | Break the wake path after the service hands over an event, restore it, and watch |
 | Whether the chat service sees enough to tell that a message is unread | Read its design and source |
 | Busy, restart and interrupted-turn behaviour in Codex | The experiments in the Codex section |

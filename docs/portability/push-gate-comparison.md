@@ -14,12 +14,14 @@ An item is **settled** when both assessors have agreed to it in writing. Otherwi
 | SHA-256 as frozen | `c8b644e5bbc0212ab947e6fef662d223ebfb3d7c299ed6059ec508ed59181b70` | `dcb3e9fb128dbd1046415e313a605f6ca4bbc7c4c81e4da63d1b3b31fcee07cd` |
 | Frozen (EST, 2026-11-29) | 14:01 | 13:59 (file's last change) |
 
-Both hashes were exchanged before either file was shared, and both matched. *tested:
-`sha256sum` by each assessor, as each reported*
+Both hashes were exchanged before either file was shared, and both matched. The first
+assessor's check of the second file: *tested (client): `sha256sum`*. The second assessor's
+check of the first file is reported by them.
 
-The second draft was frozen first, so it could not have drawn on the other. The first
-assessor received its hash while still writing and did not open the file. Only that
-assessor's word supports this, because both checkouts are readable on one machine. Neither
+The second draft was frozen first, so I infer it could not have drawn on the other. *inferred,
+from the times above* The first assessor received its hash while still writing and reports
+not opening the file. Only that assessor's word supports this, because both checkouts are
+readable on one machine. Neither
 used much of the 60 minutes, so the pilot did not test the time box.
 
 The files as frozen are in commit `e947511`. Each author then revised their own: the second
@@ -30,24 +32,31 @@ its head what changed.
 
 ## Where they agree without having conferred
 
+Each is a conclusion both reached. *inferred, except the settings in the last item*
+
 - The session marker does not show that the code being pushed was tested.
 - That mechanism cannot support the stronger guarantee. A guarantee needs evidence bound to
   the pushed code, checked where the acting agent cannot skip it.
 - Working-branch publishing without a test is worth keeping.
 - Port.
 - Evidence binding and enforcement strength decided the outcome.
-- Neither assessed configuration had a human checkpoint that anything enforces before a
-  push: one ran with `bypassPermissions`, the other with approval policy `never`.
+- Neither configuration had an approval prompt from the client before a push: one ran with
+  `bypassPermissions`, the other with approval policy `never`. *documented: the first's user
+  settings; as the second reports its configuration* This says nothing about checkpoints
+  outside the client. The second assessor's had a written one only, and they did not examine
+  the forge.
 
 ## What only one of them saw
 
+Each entry carries the label its author's description gives it.
+
 | First assessor only | Second assessor only |
 |---|---|
-| A command that only mentions a test satisfies the gate | Codex is unsupported today as configured: no gate adapter is installed |
-| After a marker, updates of `main` and tag pushes are allowed, against the kit's own text | Codex documents hooks for failed shell commands |
-| Forge settings that let the session's credential bypass | An unknown result must be kept apart from a confirmed failure |
-| Pushes through an alias or script are not seen | A worked plan for a paired test in the second client |
-| The metrics log's reach, and installed hooks that differ from the pinned ones | |
+| A command that only mentions a test satisfies the gate. *tested (client and script)* | Codex is unsupported today as configured: no gate adapter is installed. *inferred, from the configuration inspected* |
+| After a marker, updates of `main` and tag pushes are allowed (*tested (script)*), against the kit's own text (*documented*) | Codex documents hooks for failed shell commands. *documented: the Codex hooks page* |
+| Forge settings that report a bypass for the session's credential. *documented: forge API; what the forge would accept is inferred* | An unknown result must not create evidence, as a failed one must not. *a requirement, not evidence* |
+| Pushes through an alias or script are not seen. *tested (script)* | A plan for a paired test in the second client. *a proposal, not run* |
+| The metrics log's reach (*documented: the scripts*), and installed hooks that differ from the pinned ones (*documented: `diff`, `cmp`*) | |
 
 ## Run after the exchange
 

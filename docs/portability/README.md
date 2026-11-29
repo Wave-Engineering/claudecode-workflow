@@ -26,6 +26,4 @@ on 2026-11-29, and are not updated as the kit changes.
 | `waiter.py`, `doorbell.py` | The installed `crewchat-clients` package, version 0.4.1, from the `mattermost-crew` repository |
 | `~/.claude/declared-toolchains.md`, `~/.claude/logs/context-metrics.jsonl` | Files a user's own installation reads or writes |
 | `run-tests.sh` | A made-up filename used in one probe |
-
-The harness used to check the bridge is not here either; see the review in
-[wake-up.md](wake-up.md).
+| `bridge-probe.py` | The harness used to check the bridge: an attachment to a chat message, and a copy in the first assessor's session scratch directory. See the review in [wake-up.md](wake-up.md). |
