@@ -69,20 +69,25 @@ so sends it to the model provider. *documented: `waiter.py`; tested (live client
 ### Results
 
 Delivery times come from the session's transcript, compared with each message's send time,
-for the four wakes in one session on 2026-11-29. *tested (live client, effect checked: the
-turn ran and the agent acted on the message)*
+for five wakes in one session on 2026-11-29. *tested (live client, effect checked: each
+notice reached the agent)*
 
 | State when the message was sent | Wakes | Delay |
 |---|---|---|
 | Idle: the turn had ended | 3 | 1.1 s, 1.0 s, 3.3 s |
 | Busy, in a turn the human had started | 1, delivered inside that turn | 1.1 s |
+| Busy, in a turn that a wake had started | 1, delivered about a second after that turn ended | 160.4 s |
 
 - **No waiter runs during a turn that a wake started.** One check during such a turn found
   the waiter's lock free. *tested (live client, 1 check)* The waiter exits in order to wake,
-  and the `Stop` hook starts the next. *documented: `waiter.py`* I expect a message sent in
-  that gap to wait until the turn ends. *inferred; not observed* `docs/chat-tools.md` says
-  a busy agent gets the event inside the turn it is in. That was seen above for a turn the
-  human started. It cannot hold while no waiter is running.
+  and the `Stop` hook starts the next. *documented: `waiter.py`* A message sent in that gap
+  waited until the turn ended. *tested (live client, 1 run; the last row)*
+  `docs/chat-tools.md` says a busy agent gets the event inside the turn it is in. **That
+  held for a turn the human started and not for one a wake started.**
+- **The wake does not know what has been read.** The agent had already read the delayed
+  message from chat during that turn, and was still woken for it afterwards. *tested (live
+  client, 1 run)* So a wake does not show that a message is unread, and a read does not
+  cancel a pending wake.
 - Reading a delivered message again by its ID worked. *tested (live client, effect checked,
   1 run)*
 - **Nobody is told when waking stops working.** The waiter waits out a chat service outage
@@ -167,7 +172,7 @@ versions are in the branch history (`887c5f0` as first sent).
 | Unknown | How to settle it |
 |---|---|
 | Whether a wake can touch an open approval prompt, in either client | In a disposable session with a prompt open, send a wake and check that the guarded action has not run |
-| What happens to messages sent while no waiter is running | In a disposable session, send one during a wake-started turn and time its arrival |
+| Whether every message sent while no waiter is running arrives later, including a burst of them | In a disposable session, send several during a wake-started turn and check each arrives. One has been seen to. |
 | Whether a lost wake is ever recovered | Break the wake path after the service hands over an event, restore it, and watch |
 | Whether the chat service sees enough to tell that a message is unread | Read its design and source |
 | Busy, restart and interrupted-turn behaviour in Codex | The experiments in the Codex section |
