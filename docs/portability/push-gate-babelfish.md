@@ -200,9 +200,15 @@ last-update time* So all four were already in place during the pilot. *inferred*
 - A direct push to `main` from this credential should therefore be **refused**: the first
   ruleset asks for a pull request and reports no bypass. The pages read do not say outright
   that a bypass stops at its own ruleset. *inferred; not tried*
-- The credential should be able to open a pull request and merge it itself. Neither
-  default-branch ruleset asks for an approval, and no required check is named `precheck`.
-  *inferred; not tried*
+- The credential **can** open a pull request and merge it itself. On 2026-11-29 the account
+  that opened #1467, #1469 and #1471 merged each into `main` with no review on it. *tested
+  (live), effect checked; seen in normal, authorized use, not probed* The forge recorded
+  every rule it evaluated for those three as passed, none as bypassed. *documented: forge
+  API, rule evaluations*
+- Neither default-branch ruleset's approval count asks for a review, and no required check
+  is named `precheck`. Both pull request rules also turn on
+  `require_extra_approval_for_unattributed_changes`. It did not hold those three, and what
+  it would hold was not established. *documented: forge API responses*
 - Classic protection requires `validate` with `enforce_admins` off, and the credential has
   admin on the repository. So it should also be able to merge without a passing `validate`.
   *inferred; not tried*
@@ -212,8 +218,10 @@ last-update time* So all four were already in place during the pilot. *inferred*
 So the expectation in this step that no layer stops a plain push to `main` is **withdrawn**.
 What this account still supports:
 
-- **`main`:** the server gap is at the merge. Nothing found here makes a merge wait for the
-  maintainer. *inferred; not tried*
+- **`main`:** the server gap is at the merge. The three merges above waited for no review,
+  and nothing found here would make the forge wait for the maintainer, apart from the
+  setting whose reach was not established. *inferred from those observations and the
+  settings*
 - **New `v*` tags and `release/*`:** G1 covers these too. None of the four rulesets
   restricts creating a `v*` tag or writing to `release/*`. Whether any other control does
   was not established. *inferred; not tried*
