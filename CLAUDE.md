@@ -27,7 +27,7 @@ gh project item-add <project-number> --owner <owner> --url <issue-url>
 
 ## MANDATORY: Testing Gates the PR/MR, Not the Push
 
-**Testing gates the PR/MR, not the push.** Push your own working branch (`feature/`, `fix/`, `chore/`, `doc/`) freely: to back up work, test in another sandbox, or pair on one branch. Push it as a plain, separate `git push <remote> <branch>`; the pre-push hook exempts only that shape and a plain `git push <remote> --delete <branch>` (or `:<branch>`) of one branch that is not protected or a release ref; any compound or unusual push still needs a test run first. **NEVER push untested code to a protected or release branch, and never mark a PR/MR ready on untested code.** `/precheck` reads CI's verdict for the pushed HEAD, and runs the project's tooling locally only where CI doesn't cover it: validation (`./scripts/ci/validate.sh`, `make lint`, etc.), tests (`./scripts/ci/test.sh`, `pytest`, `npm test`, etc.), Docker build if Dockerfile changed, infra synth/plan if infra changed. If no test tooling exists, say so — do NOT silently skip. A project with another branch convention adds it via `PUSH_GATE_EXTRA_BRANCH_RE`.
+**Testing gates the PR/MR, not the push.** Push your own working branch (`feature/`, `fix/`, `chore/`, `doc/`) freely: to back up work, test in another sandbox, or pair on one branch. Push it as a plain, separate `git push <remote> <branch>`; the pre-push hook exempts only that shape and a plain `git push <remote> --delete <branch>` (or `:<branch>`) of one branch that is not protected or a release ref; any compound or unusual push still needs a test run first. **NEVER push to a protected or release branch, tested or not: a change reaches one only through a merged PR/MR.** The hook refuses every such push it can read. It reads only a plain `git push` or `git -C <path> push`; the rule binds you in every other shape too. **Never mark a PR/MR ready on untested code.** `/precheck` reads CI's verdict for the pushed HEAD, and runs the project's tooling locally only where CI doesn't cover it: validation (`./scripts/ci/validate.sh`, `make lint`, etc.), tests (`./scripts/ci/test.sh`, `pytest`, `npm test`, etc.), Docker build if Dockerfile changed, infra synth/plan if infra changed. If no test tooling exists, say so — do NOT silently skip. A project with another branch convention adds it via `PUSH_GATE_EXTRA_BRANCH_RE`.
 
 ---
 
@@ -38,7 +38,7 @@ Four gates, each checking only what belongs to it (#1233):
 | Gate | What runs there |
 |---|---|
 | **commit** | secret scan of what is staged |
-| **push** | secret scan of the range being pushed; no push to protected or release refs; a working-branch prefix (`feature/`, `fix/`, `chore/`, `doc/`). The `<N>-` and the issue link are checked by `ibm` in `/scp` and `/precheck`, not by the hook. |
+| **push** | secret scan of the range being pushed; no push to protected or release branches, tested or not; a working-branch prefix (`feature/`, `fix/`, `chore/`, `doc/`). The `<N>-` and the issue link are checked by `ibm` in `/scp` and `/precheck`, not by the hook. |
 | **MR** | `/precheck`: review of the pushed commits, acceptance criteria, lanes (CI first), dependency scan; posts the `precheck` commit status and marks the PR/MR ready |
 | **merge** | **the user's approval**, plus CI green on the merge result (`/mmr`) |
 

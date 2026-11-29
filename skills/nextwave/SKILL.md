@@ -304,8 +304,8 @@ to local merge commits, stranding the wave's work off origin and emitting a dege
 
 Fixed two ways (#724): (1) the gate now **exempts integration refs** — a push whose
 destination refs are all `kahuna/*` or `wave-*/*` exits 0 without a sentinel (those refs
-are governed by the four-signal trust gate, not the session heuristic; protected-ref
-pushes in the same session still gate). (2) reconcile now **fails loud** — a rejected
+are governed by the four-signal trust gate, not the session heuristic; a push to a
+protected branch is never allowed, #1468). (2) reconcile now **fails loud** — a rejected
 push returns `blocked` and HOLDs the wave (the `reconcile-blocked` exit), never a local
 merge. **Recovery for a wave stranded by the old behavior:**
 `PUSH_GATE_DISABLED=1 git push origin kahuna/<N>` to fast-forward origin, then re-trigger

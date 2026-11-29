@@ -2,7 +2,17 @@
 # shellcheck source-path=SCRIPTDIR
 # pre-push-test-gate.sh — PreToolUse hook (Bash matcher) that gates `git push`
 #
-# Blocks git push if no test/lint/validate command has run this session.
+# An agent never pushes to a protected or release branch, tested or not (#1468). A push
+# this hook can read that would update one is refused before anything else is considered
+# (git_push_protected_update, git-detect.sh). It READS ONLY `git push …` or
+# `git -C <plain path> push …`, as one line with no shell syntax. It does NOT refuse any
+# other shape: a prefix (`sudo`, `VAR=…`, `/usr/bin/git`), other git global options
+# (`-c`, `--no-pager`), compound or quoted commands (`cd x && git push origin main`,
+# `bash -c "…"`), or a bare push that git's configuration sends elsewhere. Those only
+# need the test run below. The server's branch protection is what enforces the rule for
+# them, so this hook is not by itself proof that nothing reached a protected branch.
+#
+# Otherwise it blocks git push if no test/lint/validate command has run this session.
 # Tracks via a session-scoped sentinel file.
 #
 # The sentinel is created by a companion PostToolUse hook that watches for
@@ -25,7 +35,8 @@
 # no working-branch prefix (#1364). If the target is protected, a release ref or a tag
 # (GIT_PROTECTED_DELETE_RE, git_push_delete_protected), it is refused outright, test run
 # or not: having run tests says nothing about deleting `main`. Other delete shapes fall
-# back to the test-run rule; the forge's branch and tag protection is their backstop.
+# back to the test-run rule, except one the hook can read that names a protected branch,
+# which is refused (#1468). The forge's branch and tag protection is the backstop.
 #
 # Must stay bash-3.2-safe (stock macOS): no `${x,,}`, no `mapfile`, no negative indices.
 #
@@ -54,6 +65,7 @@ fi
 # `set -u` an unset GIT_PROTECTED_REF_RE would abort with a non-blocking exit 1.
 if ! source "$(dirname "$0")/git-detect.sh" 2>/dev/null || ! declare -F git_invokes >/dev/null ||
 	! declare -F git_push_delete_target >/dev/null || ! declare -F git_push_delete_protected >/dev/null ||
+	! declare -F git_push_protected_update >/dev/null || [[ -z "${GIT_PROTECTED_BRANCH_RE:-}" ]] ||
 	[[ -z "${GIT_PROTECTED_REF_RE:-}" || -z "${GIT_PROTECTED_DELETE_RE:-}" ]]; then
 	case "$COMMAND" in *git*)
 		jq -cn '{decision: "block", reason: "Push gate cannot run: its git-detect.sh helper did not load, so this command is blocked. Re-run the kit'"'"'s ./install, then retry."}'
@@ -174,7 +186,7 @@ _exempt_plain_push() {
 
 _delete_reason=$(
 	cat <<'TXT'
-This branch delete was refused. A delete needs no test run when it is ONE plain command deleting ONE branch that is not protected or a release ref: `git push <remote> --delete <branch>` or `git push <remote> :<branch>`, run as its own Bash call: no `cd … &&`, no `VAR=… git`, no `bash -c`, one branch per push. Put a remote's SSH key in `git config core.sshCommand '…'` once, not on the push line. A plain delete of a protected or release ref (main, master, develop, trunk, HEAD, release, release-*/release_*/release/*, stable, production, prod, gh-pages, version names like 1.2.3 or v1.2.3, any tag, qualified refs/…) is refused even after tests, and other shapes fall back to the test-run rule. Either way an agent never deletes one: ask the user. Do not delete it through the forge's API instead.
+This branch delete was refused. A delete needs no test run when it is ONE plain command deleting ONE branch that is not protected or a release ref: `git push <remote> --delete <branch>` or `git push <remote> :<branch>`, run as its own Bash call: no `cd … &&`, no `VAR=… git`, no `bash -c`, one branch per push. Put a remote's SSH key in `git config core.sshCommand '…'` once, not on the push line. A plain delete of a protected or release ref (main, master, develop, trunk, HEAD, release, release-*/release_*/release/*, stable, production, prod, gh-pages, version names like 1.2.3 or v1.2.3, any tag, qualified refs/…) is refused even after tests, and other shapes fall back to the test-run rule (one the gate can read that names a protected branch is still refused). Either way an agent never deletes one: ask the user. Do not delete it through the forge's API instead.
 TXT
 )
 _block_delete() {
@@ -189,6 +201,15 @@ if _del=$(git_push_delete_target "$COMMAND"); then
 	if git_push_delete_protected "$CWD" "$COMMAND" "$_del"; then
 		_block_delete
 	fi
+	exit 0
+fi
+
+# #1468: a readable push that updates a protected branch is refused, test run or not.
+if _prot=$(git_push_protected_update "$CWD" "$COMMAND"); then
+	source "$(dirname "$0")/metrics.sh"
+	log_metric "$SESSION_ID" "hook_block" "hook=pre-push-test-gate" "command=git push (protected branch)"
+	jq -cn --arg r "This push was refused: it would update a protected or release branch (${_prot}). An agent never pushes to one, tested or not, so running tests will not change this answer. Push your own feature/, fix/, chore/ or doc/ branch and merge it through a PR/MR. A version tag is not a branch: push it by name. If a direct push really seems necessary, stop and ask the user. Do not make the change through the forge's API instead." \
+		'{decision: "block", reason: $r}'
 	exit 0
 fi
 
@@ -211,6 +232,6 @@ source "$(dirname "$0")/metrics.sh"
 log_metric "$SESSION_ID" "hook_block" "hook=pre-push-test-gate" "command=git push"
 
 cat <<'JSON'
-{"decision":"block","reason":"Cannot push untested code. Run the project's test/lint/validate tooling first (e.g. pytest, make test, ./scripts/ci/validate.sh). The push will be allowed after tests pass. A test run piped to `tail`/`head`, or followed by `;` or `||`, does not count. Run it in the foreground as `<cmd> > <log> 2>&1; echo \"exit=$?\"`, with the echo straight after the test, then read the log. A plain `git push <remote> <branch>` to your own feature/, fix/, chore/ or doc/ branch needs no tests. From another checkout or worktree, use `git -C <plain path> push <remote> <branch>`, not `cd <dir> && git push`: the session's cwd resets after each call, and `cd … &&` is never a plain push. If the repo has no `.claude-project.md` of its own and its test command is not one the gate recognises, declare the command in `~/.claude/declared-toolchains.md` (format in the header of post-tool-test-sentinel.sh), then run it again. (This gate matches the text `git push` anywhere in a command, quoted or not. If this command only mentions it, e.g. a grep or a commit message, run the tests first or reword it.)"}
+{"decision":"block","reason":"Cannot push untested code. Run the project's test/lint/validate tooling first (e.g. pytest, make test, ./scripts/ci/validate.sh). The push will be allowed after tests pass, except to a protected or release branch: an agent never pushes to one, tested or not, in any command shape. A test run piped to `tail`/`head`, or followed by `;` or `||`, does not count. Run it in the foreground as `<cmd> > <log> 2>&1; echo \"exit=$?\"`, with the echo straight after the test, then read the log. A plain `git push <remote> <branch>` to your own feature/, fix/, chore/ or doc/ branch needs no tests. From another checkout or worktree, use `git -C <plain path> push <remote> <branch>`, not `cd <dir> && git push`: the session's cwd resets after each call, and `cd … &&` is never a plain push. If the repo has no `.claude-project.md` of its own and its test command is not one the gate recognises, declare the command in `~/.claude/declared-toolchains.md` (format in the header of post-tool-test-sentinel.sh), then run it again. (This gate matches the text `git push` anywhere in a command, quoted or not. If this command only mentions it, e.g. a grep or a commit message, run the tests first or reword it.)"}
 JSON
 exit 0

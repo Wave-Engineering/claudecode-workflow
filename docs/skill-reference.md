@@ -268,7 +268,7 @@ Without arguments it runs the full gate: branch/issue check, CI and validation, 
 
 ### `/scp` -- Stage, Commit, Push
 
-Stages specific files, commits with a conventional commit message, and pushes your working branch to the remote. **Free**: it needs no `/precheck` and no approval, and it opens no PR/MR. The only gates are hooks: a secret scan at commit and push, and a push gate that refuses protected and release refs.
+Stages specific files, commits with a conventional commit message, and pushes your working branch to the remote. **Free**: it needs no `/precheck` and no approval, and it opens no PR/MR. The only gates are hooks: a secret scan at commit and push, and a push gate that refuses protected and release branches.
 
 **When to use it:**
 - Any time you want work committed and pushed -- to back it up, test it in another sandbox, or pair on one branch

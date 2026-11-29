@@ -21,6 +21,19 @@ are worth keeping apart:
 
 ### Changed
 
+- **A push to a protected or release branch is refused, tested or not** (#1468). The kit
+  contradicted itself: the gate table forbade such a push, one rule said only *untested* code was
+  forbidden there, and the push hook let it through once its test-run marker existed. The
+  maintainer kept it forbidden. The hook now refuses, before it looks at the marker, every push it
+  can read that would update `main`, `master`, `develop`, `trunk`, `release` or `release/*`: in any
+  refspec spelling, with any flags, through `HEAD` or a push with no refspec while such a branch is
+  checked out, and through `--all`, `--mirror` or `:`. Working and integration branches, other
+  branches and version tags behave as before. It reads only `git push …` or `git -C <path> push …`
+  as one line with no shell syntax. Anything else (a prefix such as `sudo` or `/usr/bin/git`, other
+  git options such as `-c`, or a compound or quoted command like `cd x && git push origin main`)
+  needs only a test run: the server's branch protection is what enforces the rule there. The match
+  is by branch name, not by what the forge protects.
+
 - **The push test gate reads a per-user declaration for repos we do not configure** (#1464).
   The sentinel counted only its built-in pattern and the repo's own `.claude-project.md`, so in
   a partner repo whose suite is `tests/run_unit.sh` and which carries no file of ours, no honest

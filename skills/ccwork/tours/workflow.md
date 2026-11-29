@@ -75,7 +75,7 @@ test -f ./scripts/ci/validate.sh && echo "validate.sh: found" || echo "validate.
 test -f ./Makefile && echo "Makefile: found" || echo "Makefile: not found"
 ```
 
-Narration: "Testing gates the PR/MR, not the push. Your own working branch — `feature/`, `fix/`, `chore/`, `doc/` — pushes freely as a plain `git push <remote> <branch>`. Before a push to a protected or release branch, or before a PR/MR is marked ready, the tests must pass — `/precheck` reads CI's verdict for the pushed commit and runs local tooling where CI doesn't cover it. This is non-negotiable. The kit looks for `./scripts/ci/validate.sh`, Makefile targets, pytest, npm test — whatever the project provides. If you push untested code, you've wasted CI resources and blocked the pipeline."
+Narration: "Testing gates the PR/MR, not the push. Your own working branch — `feature/`, `fix/`, `chore/`, `doc/` — pushes freely as a plain `git push <remote> <branch>`. Before a PR/MR is marked ready, the tests must pass — `/precheck` reads CI's verdict for the pushed commit and runs local tooling where CI doesn't cover it. And nothing is ever pushed to a protected or release branch, tested or not: it gets there through a merged PR/MR. Both are non-negotiable. The kit looks for `./scripts/ci/validate.sh`, Makefile targets, pytest, npm test — whatever the project provides. If you push untested code, you've wasted CI resources and blocked the pipeline."
 
 ---
 
