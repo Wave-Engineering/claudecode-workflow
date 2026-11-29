@@ -70,7 +70,7 @@ gates.**
 | 2 | S3 install, minimal | Only enough to try anything client-specific, without disturbing a configuration that other sessions share |
 | 3 | S4 safeguards loaded, minimal | Before relying on a safeguard under a new client, the user has to be able to see that it is there. Identifying what actually ran mattered in both pilots. |
 | 4 | S5 rules at session start, minimal | The second client has to know the rules before it works under them. |
-| 5 | S2 secrets | The kit's repos are public, so a pushed secret is exposed at once. The present check is a client hook, which a second client would not run unchanged. It follows the bootstrap because its client part needs S3. **Until it passes, the second client does not push.** |
+| 5 | S2 secrets | The kit's repos are public, so a pushed secret is exposed at once. The present check is a client hook, which a second client would not run unchanged. It follows the bootstrap because its client part needs S3. **Until it passes for the intended push path and credential, the second client does not push.** |
 | 6 | S6 work tracking | The defect needs an issue, a branch and a PR. It needs the SDLC tools. |
 | 7 | S7 ready after review and checks | The first gate that decides whether a PR is ready. It needs the way to tell a person. By pilot 1, it is also where "published code was tested" belongs, once changes to the validation are controlled independently. |
 | 8 | S8 merge approval | The last gate. Qualify it before the second client holds a credential that can merge. |

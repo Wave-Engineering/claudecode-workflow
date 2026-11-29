@@ -27,8 +27,10 @@ used much of the 60 minutes, so the pilot did not test the time box.
 The files as frozen are in commit `e947511`. Each author then revised their own: the second
 assessor's revision (SHA-256
 `a91d50884f035030897a13f072a10099296e23b0001d8f17229446d537402213`) is committed unedited in
-`db20109`, with their list of changes in its message. The first assessor's revision says at
-its head what changed.
+`db20109`, with their list of changes in its message. After the final review of the whole
+set, they added one label (SHA-256
+`5b3af5c1e1ae99d9b7f5fd9c8a1729c679e2beae0716fea8aafb9fe42257a143`), also committed
+unedited. The first assessor's revision says at its head what changed.
 
 ## Where they agree without having conferred
 
@@ -54,7 +56,7 @@ Each entry carries the label its author's description gives it.
 |---|---|
 | A command that only mentions a test satisfies the gate. *tested (client and script)* | Codex is unsupported today as configured: no gate adapter is installed. *inferred, from the configuration inspected* |
 | After a marker, updates of `main` and tag pushes are allowed (*tested (script)*), against the kit's own text (*documented*) | Codex documents hooks for failed shell commands. *documented: the Codex hooks page* |
-| Forge settings that report a bypass for the session's credential. *documented: forge API; what the forge would accept is inferred* | An unknown result must not create evidence, as a failed one must not. *a requirement, not evidence* |
+| Forge settings that report a bypass for the session's credential. *documented: forge API; what the forge would accept is inferred* | A confirmed failure and an unknown completion must remain distinguishable, and neither supplies a passing result. *a requirement, not evidence* |
 | Pushes through an alias or script are not seen. *tested (script)* | A plan for a paired test in the second client. *a proposal, not run* |
 | The metrics log's reach (*documented: the scripts*), and installed hooks that differ from the pinned ones (*documented: `diff`, `cmp`*) | |
 
