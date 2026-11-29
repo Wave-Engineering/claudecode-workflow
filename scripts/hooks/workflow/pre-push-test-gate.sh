@@ -2,7 +2,15 @@
 # shellcheck source-path=SCRIPTDIR
 # pre-push-test-gate.sh — PreToolUse hook (Bash matcher) that gates `git push`
 #
-# Blocks git push if no test/lint/validate command has run this session.
+# An agent never pushes to a protected or release branch, tested or not (#1468). A push
+# this hook can read that would update one is refused before anything else is considered
+# (git_push_protected_update, git-detect.sh). It does NOT refuse a command it cannot
+# read: compound or quoted shapes (`cd x && git push origin main`, `bash -c "…"`), or a
+# bare push that git's configuration sends elsewhere. Those only need the test run
+# below. The server's branch protection is what enforces the rule for them, so this
+# hook is not by itself proof that nothing reached a protected branch.
+#
+# Otherwise it blocks git push if no test/lint/validate command has run this session.
 # Tracks via a session-scoped sentinel file.
 #
 # The sentinel is created by a companion PostToolUse hook that watches for
@@ -54,6 +62,7 @@ fi
 # `set -u` an unset GIT_PROTECTED_REF_RE would abort with a non-blocking exit 1.
 if ! source "$(dirname "$0")/git-detect.sh" 2>/dev/null || ! declare -F git_invokes >/dev/null ||
 	! declare -F git_push_delete_target >/dev/null || ! declare -F git_push_delete_protected >/dev/null ||
+	! declare -F git_push_protected_update >/dev/null || [[ -z "${GIT_PROTECTED_BRANCH_RE:-}" ]] ||
 	[[ -z "${GIT_PROTECTED_REF_RE:-}" || -z "${GIT_PROTECTED_DELETE_RE:-}" ]]; then
 	case "$COMMAND" in *git*)
 		jq -cn '{decision: "block", reason: "Push gate cannot run: its git-detect.sh helper did not load, so this command is blocked. Re-run the kit'"'"'s ./install, then retry."}'
@@ -189,6 +198,15 @@ if _del=$(git_push_delete_target "$COMMAND"); then
 	if git_push_delete_protected "$CWD" "$COMMAND" "$_del"; then
 		_block_delete
 	fi
+	exit 0
+fi
+
+# #1468: a readable push that updates a protected branch is refused, test run or not.
+if _prot=$(git_push_protected_update "$CWD" "$COMMAND"); then
+	source "$(dirname "$0")/metrics.sh"
+	log_metric "$SESSION_ID" "hook_block" "hook=pre-push-test-gate" "command=git push (protected branch)"
+	jq -cn --arg r "This push was refused: it would update a protected or release branch (${_prot}). An agent never pushes to one, tested or not, so running tests will not change this answer. Push your own feature/, fix/, chore/ or doc/ branch and merge it through a PR/MR. A version tag is not a branch: push it by name. If a direct push really seems necessary, stop and ask the user. Do not make the change through the forge's API instead." \
+		'{decision: "block", reason: $r}'
 	exit 0
 fi
 

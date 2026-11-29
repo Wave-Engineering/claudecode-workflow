@@ -42,8 +42,9 @@ git_invokes() {
 	[[ "$in" =~ $re ]]
 }
 
-# Refs an agent never pushes to or deletes without the user: protected and release
-# branches, tags (v*), and any qualified name (heads/…, tags/…, refs/…).
+# Refs a push is never EXEMPT for: protected and release branches, HEAD, tags (v*), and
+# any qualified name (heads/…, tags/…, refs/…). Those need at least a test run; the
+# branches among them are refused outright (GIT_PROTECTED_BRANCH_RE, below).
 # shellcheck disable=SC2034 # read by the gates that source this file
 GIT_PROTECTED_REF_RE='^(main|master|develop|trunk|HEAD|release/.*|v[0-9].*|(heads|tags|remotes|refs)/.*)$'
 # What a delete must never name: a superset, for deletes only (#1364 review). A bare-name
@@ -110,15 +111,10 @@ git_push_delete_target() {
 	printf '%s\n' "$ref"
 }
 
-# git_push_delete_protected <cwd> <command> <target> succeeds when the target that
-# git_push_delete_target printed must not be deleted: it matches GIT_PROTECTED_DELETE_RE,
-# or it is a tag in the repository the push runs in (<cwd>, then the command's own
-# `-C <path>`). Tags are fetched by default, so a local tag stands for the remote's. A
-# lookup that errors for any reason other than "no such tag" counts as protected.
-git_push_delete_protected() {
-	local cwd="$1" target="$3" dir rc
+# The directory a readable push runs in: <cwd>, then the command's own `-C <path>`.
+_git_push_dir() {
+	local cwd="$1" dir
 	local -a toks
-	[[ "$target" =~ $GIT_PROTECTED_DELETE_RE ]] && return 0
 	read -ra toks <<<"$2"
 	dir="$cwd"
 	if [[ "${toks[1]:-}" == "-C" ]]; then
@@ -126,6 +122,104 @@ git_push_delete_protected() {
 		[[ "$dir" == \~ || "$dir" == \~/* ]] && dir="$HOME${dir#\~}"
 		[[ "$dir" == /* ]] || dir="$cwd/$dir"
 	fi
+	printf '%s\n' "$dir"
+}
+
+# What an agent never pushes to, tested or not (#1468): protected and release branches,
+# by name. A version tag is not a branch and keeps the test-run rule, so releases push.
+GIT_PROTECTED_BRANCH_RE='^(main|master|develop|trunk|release|release/.*)$'
+
+# git_push_protected_update <cwd> <command> succeeds, and prints what it would update,
+# when a push this function can READ would update a protected branch. Readable means one
+# line with no shell syntax, after the tail pipe and redirections a plain push may carry:
+# `git [-C <path>] push …`. Any flags are accepted, because a flag must not hide the
+# destination. A destination of HEAD, or no refspec at all, means the checked-out branch.
+# Everything else returns 1 (no shell parsing): compound or quoted commands, and a bare
+# push that git's configuration sends somewhere other than the checked-out branch.
+git_push_protected_update() {
+	local cwd="$1" cmd="$2" tok dst branch remote="" first=2 skip=0 refs=0 tags=0 head=0
+	local -a toks
+	if [[ "$cmd" =~ $GIT_PUSH_TAIL_RE ]]; then
+		cmd="${cmd%"${BASH_REMATCH[0]}"}"
+	fi
+	while [[ "$cmd" =~ $GIT_PUSH_REDIR_RE ]]; do
+		cmd="${cmd%"${BASH_REMATCH[0]}"}"
+	done
+	case "$cmd" in
+	*$'\n'* | *[\;\&\|\`\$\(\)\<\>\{\}\'\"\\]*) return 1 ;;
+	esac
+
+	read -ra toks <<<"$cmd"
+	if [[ "${toks[1]:-}" == "-C" ]]; then
+		[[ "${toks[2]:-}" =~ ^[A-Za-z0-9._/~-]+$ ]] || return 1
+		first=4
+	fi
+	[[ "${toks[0]:-}" == "git" && "${toks[first - 1]:-}" == "push" ]] || return 1
+
+	for tok in "${toks[@]:first}"; do
+		if [[ $skip -eq 1 ]]; then
+			skip=0
+			continue
+		fi
+		case "$tok" in
+		--all | --branches | --mirror)
+			printf 'every branch, by %s\n' "$tok"
+			return 0
+			;;
+		--tags)
+			tags=1 # with no refspec, this pushes tags and no branch
+			continue
+			;;
+		-o | --push-option | --repo | --receive-pack | --exec)
+			skip=1
+			continue
+			;;
+		-*) continue ;;
+		esac
+		if [[ -z "$remote" ]]; then
+			remote="$tok"
+			continue
+		fi
+		refs=$((refs + 1))
+		dst="${tok#+}"
+		if [[ "$dst" == ":" ]]; then
+			printf 'every matching branch, by the refspec ":"\n'
+			return 0
+		fi
+		dst="${dst##*:}"
+		dst="${dst#+}"
+		dst="${dst#refs/heads/}"
+		dst="${dst#heads/}"
+		if [[ "$dst" == "*" ]]; then
+			printf 'every branch, by a wildcard refspec\n'
+			return 0
+		fi
+		if [[ "$dst" == "HEAD" || "$dst" == "@" ]]; then
+			head=1
+			continue
+		fi
+		if [[ "$dst" =~ $GIT_PROTECTED_BRANCH_RE ]]; then
+			printf '%s\n' "$dst"
+			return 0
+		fi
+	done
+
+	[[ $head -eq 1 || ($refs -eq 0 && $tags -eq 0) ]] || return 1
+	# Detached, or not a repository: git has no branch to push, so nothing to refuse here.
+	branch=$(git -C "$(_git_push_dir "$cwd" "$2")" symbolic-ref --quiet --short HEAD 2>/dev/null) || return 1
+	[[ "$branch" =~ $GIT_PROTECTED_BRANCH_RE ]] || return 1
+	printf '%s\n' "$branch"
+}
+
+# git_push_delete_protected <cwd> <command> <target> succeeds when the target that
+# git_push_delete_target printed must not be deleted: it matches GIT_PROTECTED_DELETE_RE,
+# or it is a tag in the repository the push runs in (<cwd>, then the command's own
+# `-C <path>`). Tags are fetched by default, so a local tag stands for the remote's. A
+# lookup that errors for any reason other than "no such tag" counts as protected.
+git_push_delete_protected() {
+	local cwd="$1" target="$3" dir rc
+	[[ "$target" =~ $GIT_PROTECTED_DELETE_RE ]] && return 0
+	dir=$(_git_push_dir "$cwd" "$2")
 	git -C "$dir" rev-parse -q --verify "refs/tags/$target" >/dev/null 2>&1
 	rc=$?
 	[[ $rc -ne 1 ]] # 0: a tag; 1: no such tag; anything else: unreadable, so protected

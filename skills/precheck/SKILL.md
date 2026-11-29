@@ -16,7 +16,7 @@ Precheck is **the gate into a release branch** (#1233, #1235). Commits and pushe
 | Gate | What runs there |
 |---|---|
 | commit | secret scan of what is staged (`secret-scan-gate.sh`) |
-| push | secret scan of the range being pushed; no push to protected or release refs; working-branch pushes are free (`pre-push-test-gate.sh`) |
+| push | secret scan of the range being pushed; no push to protected or release branches, tested or not; working-branch pushes are free (`pre-push-test-gate.sh`) |
 | **MR (this skill)** | review, acceptance criteria, lanes (CI first), dependency scan, issue spec; posts `precheck` = success and marks ready |
 | merge | BJ's approval, or an exception (kahuna and autochain, detected mechanically; a standing merge grant or a lead-agent grant, applied by you); CI green on the merge result (`/mmr`) |
 

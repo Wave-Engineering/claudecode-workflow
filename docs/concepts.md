@@ -115,17 +115,17 @@ The kit enforces several workflows that cannot be skipped. These exist because o
 
 **Why it exists:** Untracked work creates invisible state. If Claude starts implementing a feature without an issue, there is no record of what was requested, no acceptance criteria to verify against, and no way for other team members (human or agent) to know what is in progress. The issue is the contract -- it defines what "done" looks like.
 
-### Test Before a Protected Push or a PR/MR
+### Test Before a PR/MR, Never Push to a Protected Branch
 
-**The rule:** Testing gates the PR/MR, not the push. An agent pushes its own working branch (`feature/`, `fix/`, `chore/`, `doc/`) freely, as a plain `git push <remote> <branch>`. Local tests must pass before any push to a protected or release branch, before any compound or unusual push, and before a PR/MR is marked ready (CI's verdict for the pushed HEAD counts). This is non-negotiable regardless of time pressure or session state.
+**The rule:** Testing gates the PR/MR, not the push. An agent pushes its own working branch (`feature/`, `fix/`, `chore/`, `doc/`) freely, as a plain `git push <remote> <branch>`. Local tests must pass before any compound or unusual push, and before a PR/MR is marked ready (CI's verdict for the pushed HEAD counts). An agent never pushes to a protected or release branch, tested or not: a change reaches one only through a merged PR/MR. This is non-negotiable regardless of time pressure or session state.
 
-**Why it exists:** Pushing untested code wastes CI resources, blocks shared pipelines, and creates false signal for other developers. A failed CI run that could have been caught locally costs the team far more time than the seconds it takes to run `./scripts/ci/validate.sh`. Claude enforces this at the PR/MR: `/precheck` reads CI's verdict for the pushed HEAD and runs local validation where CI doesn't cover it, and the push hook refuses protected and release refs.
+**Why it exists:** Pushing untested code wastes CI resources, blocks shared pipelines, and creates false signal for other developers. A failed CI run that could have been caught locally costs the team far more time than the seconds it takes to run `./scripts/ci/validate.sh`. Claude enforces this at the PR/MR: `/precheck` reads CI's verdict for the pushed HEAD and runs local validation where CI doesn't cover it, and the push hook refuses every push to a protected or release branch that it can read (it does not parse compound or quoted commands).
 
 ### Post-Compaction Re-Engagement
 
 **The rule:** After any context compaction or `/reseed revive`, Claude must re-read `CLAUDE.md` in full before any other work; no confirmation message is sent. `/engage reload` does the re-read, then the work carries on.
 
-**Why it exists:** Compaction is lossy. Claude's summary of a long conversation may drop critical details like "we are on a feature branch" or "tests must pass before a protected push or a PR/MR." The `/engage` skill exists specifically to restore this context. Running `/engage reload` after compaction is the safety net that prevents compaction-induced rule violations.
+**Why it exists:** Compaction is lossy. Claude's summary of a long conversation may drop critical details like "we are on a feature branch" or "tests must pass before a PR/MR is marked ready." The `/engage` skill exists specifically to restore this context. Running `/engage reload` after compaction is the safety net that prevents compaction-induced rule violations.
 
 ---
 
@@ -221,7 +221,7 @@ The rules in `CLAUDE.md` are loaded into Claude's context at session start and t
 | Section | Controls |
 |---------|----------|
 | Platform Detection | Which CLI and terminology to use |
-| Mandatory: Testing Gates the PR/MR | Tests before a protected push or a ready PR/MR |
+| Mandatory: Testing Gates the PR/MR | Tests before a ready PR/MR; never push to a protected branch |
 | Mandatory: MR Gate | The `/precheck` workflow and the merge call |
 | Mandatory: Story Completion | Acceptance criteria verification |
 | Mandatory: Issue Tracking | Issue-branch-PR/MR workflow |

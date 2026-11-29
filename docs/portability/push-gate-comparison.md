@@ -133,6 +133,12 @@ settle by picking one side. *documented: CLAUDE.md at `77847bc`*
 - The gate table in the next section says the push gate allows "no push to protected or
   release refs" at all.
 
+**Decided 2026-11-29 (#1468):** the maintainer keeps it forbidden, tested or not. The
+change for #1468 corrects the first sentence and makes the push hook refuse, with or
+without the pass marker, every push it can read that would update a protected or release
+branch. It does not read compound or quoted commands, and the marker's other defects are
+unchanged. The findings above describe the code and text at `77847bc`.
+
 ## Agreed changes to the method
 
 All eight are agreed by both assessors. They are in method v0.2, which pilot 2 is assessed

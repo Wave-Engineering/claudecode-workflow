@@ -11,7 +11,7 @@
 #      feature/* push is exempt; see test_push_gate_working_branches.sh)
 #      (no safety regression — the load-bearing AC),
 #   3. a mixed push (one integration + one protected ref) still BLOCKS (strict rule),
-#   4. an existing sentinel still allows any push (pre-existing behavior intact).
+#   4. an existing sentinel allows other gated pushes, never a protected branch (#1468).
 
 set -uo pipefail
 
@@ -116,9 +116,10 @@ assert_allow "git push origin chore/846-W-1-flight"                 # #1232: wor
 assert_block_wave "W-1" "git push origin main"                      # protected ref: still gated with a wave active
 assert_block_wave "W-1" "git push origin main chore/846-W-1-flight" # mixed: still gated
 
-# 4: an existing sentinel allows any push (pre-existing behavior unchanged).
+# 4: an existing sentinel allows other gated pushes, never one to a protected branch (#1468).
 touch "$SENTINEL"
-assert_allow "git push origin main"
+assert_allow "git push origin v1.2.3"
+assert_block "git push origin main"
 cleanup
 
 echo "──────────────────────────────────────────"
