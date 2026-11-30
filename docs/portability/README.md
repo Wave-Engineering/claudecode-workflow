@@ -28,6 +28,9 @@ tool. (#1466)
 | **Slice S6, tracing work from issue to branch to PR** | |
 | [work-tracking.md](work-tracking.md) | Whether the SDLC server's tools reach Codex and run there, what lets them, which checkout they act on, and what the credential has to do |
 | [s6-trial/](s6-trial/README.md) | The trial's harness |
+| **Slice S7, ready only after review and checks on the exact head** | |
+| [review-gate.md](review-gate.md) | Which ways of making a PR ready the precheck gate's hook, scripts and server stop on Codex, what a pass proves, whether a reminder fires, and what ties a pass to a session |
+| [s7-trial/](s7-trial/README.md) | The trial's harness |
 | **Pilot 2, waking an idle agent** | |
 | [wake-up.md](wake-up.md) | Shared contract, Claude Code, review and disagreements |
 | [wake-codex.md](wake-codex.md) | The Codex configuration, by the second assessor |
