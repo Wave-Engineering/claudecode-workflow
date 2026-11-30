@@ -209,8 +209,9 @@ row: it reads nothing about trust and runs no hook. *documented: `install`*
 | **`codex exec` output** | A gate that refused something | A safeguard that is absent from one that allowed | **In part.** The client produces the stream, and what the agent's commands print appears inside it. *tested (client)* A saved copy is a file the same user can write. *inferred* Whether a running stream can be altered otherwise was not examined. |
 | **A record each hook writes when run** | That the client dispatched it, for the events that happened. The trial's wrapper kept one. | A hook whose event has not happened. A run that did its job from one that could not. | **Yes**, if kept where the agent can write. *inferred* |
 
-**Forgery is a stated limit, not a failed guarantee.** The agent can write every signal that
-was examined for it. Under the required strength, the check is there to catch what went
+**Forgery is a stated limit, not a failed guarantee.** The agent can write every other signal
+in the table (the last row's, if it is kept where the agent can write), and `codex exec`
+output in part. Under the required strength, the check is there to catch what went
 wrong by accident. A user who needs more than that needs something the agent cannot write,
 which this slice does not offer. *inferred*
 
