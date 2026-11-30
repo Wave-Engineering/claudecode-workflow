@@ -367,6 +367,10 @@ In this order:
    changing a setting or testing on a throwaway repository, neither of which this
    assessment did.
 
+**A correction to the inventory.** It said a second client would not run the present check
+unchanged. In this trial Codex ran both scripts unchanged once registered, with the trust
+bypass. [The inventory](slice-inventory.md#on-the-path-to-the-milestone) is corrected.
+
 **What this means for the milestone.** The inventory says the second client does not push
 until S2 passes for the intended push path and credential. It does not pass. Steps 1 to 3
 are the least that would let it be judged again, and the intended credential is still to be
