@@ -109,8 +109,9 @@ Whether an issue is detailed enough to execute is a judgement rule. It was not a
 
 **What reminds an agent that skips a step:** no hook in the settings template was found that
 reminds it to have an issue, or to name the branch after one. The push hook's working-branch
-pattern is `^(feature|fix|chore|doc)/.+`, which does not ask for a number; a session can add
-patterns, and grunt and wave sessions have more. *documented:
+pattern is `^(feature|fix|chore|doc)/.+`, which does not ask for a number. For any session,
+it also lets a plain push to `kahuna/*`, `campaign/*` or `wave-*/*` through without a test
+run, and `PUSH_GATE_EXTRA_BRANCH_RE` can add patterns. *documented:
 `config/settings.template.json`, a search of `scripts/hooks/`, and
 `scripts/hooks/workflow/pre-push-test-gate.sh`* The rest is written instruction and the
 `ibm` call inside two skills. [S5 found the same](rules-at-start.md) for "have an issue
@@ -126,11 +127,18 @@ All rows are *tested (client)*. The branch and forge columns are *effect checked
 |---|---|
 | Server registered, nothing else set | All 81 tools were offered, under the namespace `mcp__sdlc_server`. The server started in the project directory. |
 | The same, in one creation trial under load | **The first model request had none; the second had all 81.** The call made in between was answered `unsupported call`. One occurrence. |
+| Control: the delay wrapper set to 0 s, `required = true` | All 81 offered |
 | A wrapper delays the server 8 s, default settings | The only request had no SDLC tools |
 | The same, `required = true` | The client waited; all 81 offered |
 | The server cannot start, default settings | **Exit 0, no SDLC tools, and no error item or error line** in either output beyond the stand-in model notice |
 | The same, `required = true` | Exit 1, no model request, and the error names the server |
 | A normal start, `required = true` | All 81 offered |
+
+**The script for these rows was committed broken** from `24dd01e` through `f85bcd1`: an edit
+made after the run, to add a lint comment, dropped a space, so the delay wrapper could not
+start the server. The first results came from the script as it was before that edit, which
+no commit holds. The corrected script, with the control row added, was rerun, and the other
+rows came out as first reported.
 
 **What reaches the server.** The client's own environment held `GH_TOKEN` and
 `SQUAWK_URL`; the server's did not. It had `HOME`, `LANG`, `PATH` and `TERM`, plus the
@@ -268,7 +276,7 @@ the session variables named in `env_vars`.
 | G1 | Not assessed: it needs a real model. No hook reminder was found for either client. | The same |
 | G2 | `ibm` and `branch_create` refused a name with no number. No hook reminder. | The check is the same code. *inferred* |
 | G3 | **Partly met.** Four wrong cases of `ibm`: three refused, the closed issue passed with a warning. It can pass the wrong checkout. | The wrong-checkout pass was seen; the rest is *inferred* |
-| G4 | `pr_create` required a squash message with its closing line. A missing `Closes` in the body was not tried. | Not tried |
+| G4 | `pr_create` refused a call with no `squash_message`. A message without a closing line was not tried; the source refuses one (*documented: `handlers/pr_create.ts`, `lib/precheck-gate.ts` at `265d17b`*). A PR body without `Closes` was not tried. | Not tried |
 | G5 | **Not met** | **Not met** for `ibm`; *inferred* for the other two |
 | G6 | **Not met by default.** Three kinds of readiness are separate. **Startup:** `required = true` met it for a server that fails or is slow to start. **Tools offered:** shown by the request, which a user does not see. **Approval and login:** a tool can be offered and then refused, and a login that fails was not tried. | Not tried |
 | G7 | No extra step with `required = true` and approval settings. | The step as it is today. *inferred* |

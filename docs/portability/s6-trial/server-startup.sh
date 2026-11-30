@@ -18,7 +18,7 @@ cp "$s3/box/mock.py" "$box/mock.py"
 cp "$HOME/.local/bin/sdlc-server" "$box/bin/sdlc-server"
 node_dir="$(dirname "$(readlink -f "$(command -v node)")")"
 # shellcheck disable=SC2016 # the wrapper expands $1 when it runs, not this script
-printf '#!/usr/bin/env bash\nsleep "$1"\nexec "%s"\n'"$box/bin/sdlc-server" >"$box/bin/slow.sh"
+printf '#!/usr/bin/env bash\nsleep "$1"\nexec "%s"\n' "$box/bin/sdlc-server" >"$box/bin/slow.sh"
 printf '#!/usr/bin/env bash\necho "stand-in: the server cannot start" >&2\nexit 1\n' >"$box/bin/broken.sh"
 chmod +x "$box/bin/slow.sh" "$box/bin/broken.sh"
 
@@ -68,10 +68,12 @@ for number, line in enumerate(lines, 1):
     found = [len(t.get("tools", [])) for t in tools if t.get("name") == "mcp__sdlc_server"]
     print(f"  request {number}: SDLC tools offered: {found[0] if found else 0}")
 PY
-	grep -v -e 'PATH aliases' -e 'Reading additional input' "$c/exec.err" | cut -c1-220 | head -4 | sed "s#$box#<box>#g; s/^/  stderr: /" || true
+	grep -v -e 'PATH aliases' -e 'Reading additional input' "$c/exec.err" | cut -c1-220 | sed "s#$box#<box>#g; s/^/  stderr: /" || true
 	grep -e '"type":"error"' -e '"type":"turn.failed"' "$c/exec.jsonl" | grep -v 'Model metadata' | cut -c1-220 | sed "s#$box#<box>#g; s/^/  event: /" || true
 }
 
+# control: the wrapper with no delay must still start the real server
+one wrapper-control "command = \"$box/bin/slow.sh\"\nargs = [\"0\"]\nrequired = true\n"
 slow="command = \"$box/bin/slow.sh\"\nargs = [\"8\"]\n"
 one slow-default "$slow"
 one slow-required "${slow}required = true\n"

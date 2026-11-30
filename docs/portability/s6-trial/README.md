@@ -11,7 +11,7 @@ Each script takes the same arguments: `<work dir under /tmp> <repo>`.
 | `ibm-calls.sh` | Calls `ibm` for a good branch, three wrong ones and a closed issue, then with a token variable named in `env_vars`, then with no bypass flag |
 | `approvals-cwd.sh` | Tries the approval settings with no bypass flag and the `enabled_tools` allowlist with and without it, then calls `ibm` with the work in a second worktree. Reports how many SDLC tools the first request offered. |
 | `create-steps.sh` | Calls `branch_create`, `work_item` and `pr_create` for a passing and a failing case each, then `branch_create` and `pr_create` with the work in a second worktree. Reads each checkout's branch before and after. |
-| `server-startup.sh` | Delays the server's start, or breaks it, with and without `required = true` |
+| `server-startup.sh` | Delays the server's start, or breaks it, with and without `required = true`. A zero-delay case checks the wrapper itself. From `24dd01e` through `f85bcd1` the committed script was broken (a space lost after the run); the assessment says what was rerun. |
 | `make-mock.py` | Makes this harness's stand-in model from [S3's](../s3-trial/box/mock.py), so that a plan step can ask for a tool of the server |
 
 **They need** what [S3's harness](../s3-trial/README.md#setup) needs for its sandbox:
