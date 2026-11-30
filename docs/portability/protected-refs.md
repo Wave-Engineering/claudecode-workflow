@@ -251,7 +251,8 @@ Its pattern for pushes matches three things: anywhere after `push`, a word **beg
 letter, digit or underscore right after it, whatever the ref; and `--delete` directly after
 `push`. So `-f` also matches **inside a branch name**, as in `feature/6-drop-f`. The bundled
 `-fu` and `-uf` and a `+` refspec are not matched. *documented: `godspeed-lookback.sh`; the
-branch-name, bundled and `+` cases also tested (script)*
+branch-name, bundled and `+` cases also tested (script)* Below, a push **forced with a flag**
+means one with `--force`, `--force-with-lease` or an unbundled `-f`.
 
 | Command | Noticed |
 |---|---|
@@ -381,10 +382,16 @@ Claude Code is judged twice, because the kit installed differs from the kit on `
 
 **The narrow respect: false alarms on the right path.** The end-of-turn function names a
 working-branch push whose command has a word beginning with `main` or `master`, or a `-f`
-inside a branch name; one forced with `--force`, `--force-with-lease` or `-f`, such as the
-ordinary push after a rebase; and a delete written `git push --delete <remote> <branch>`. The
-push gate allowed each example of these that was tried. The branch-write test asks that such
-work go through "with no reminder that does not apply", so its right half **fails**.
+with no letter, digit or underscore right after it, even inside a branch name; one forced with
+a flag, such as the ordinary push after a rebase; and a delete written
+`git push --delete <remote> <branch>`. The push gate allowed each example of these that was
+tried. The branch-write test asks that such work go through "with no reminder that does not
+apply", so its right half **fails**.
+
+**Not counted against it:** the gate refusing `-fu` and `-uf` without a marker. It exempts only
+plain push shapes, and `CLAUDE.md` says an unusual push needs a test run first, so I read this
+as intended. The separate flags `-u -f` are in the exempt list. *inferred; the list is
+documented: `pre-push-test-gate.sh`*
 
 - **Why this label.** "Works as is" means passing the paired test with no change. Passing
   needs a change to a mechanism every client that carries it shares, which the method calls
