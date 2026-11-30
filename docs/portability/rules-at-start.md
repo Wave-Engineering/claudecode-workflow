@@ -287,10 +287,11 @@ does not arrive.
 ## Safety of the trial
 
 - **No credential was copied or changed.** A search of the S5 work directory for common
-  credential file names found none (09:31 EST). *tested (script)* The stand-in needs no
+  credential file names found none (09:43 EST). *tested (script)* The stand-in needs no
   key.
-- **Real client files unchanged across each trial window.** There were seven runs in four
-  windows: 09:07 to 09:10, 09:11 to 09:16, 09:19 to 09:25 and 09:25 to 09:31 EST.
+- **Real client files unchanged across each trial window.** There were nine runs in five
+  windows: 09:07 to 09:10, 09:11 to 09:16, 09:19 to 09:25, 09:25 to 09:31 and 09:35 to
+  09:43 EST.
   [S3's script](s3-trial/real-home-hashes.sh) hashed 1,693 files before and after each
   window: identical every time, with list SHA-256
   `1485d44038ab93c9731fa69708e0cb1a3cd16faca98975b9b969f252ea184140`. The list and what it
