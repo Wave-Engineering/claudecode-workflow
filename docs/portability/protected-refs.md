@@ -14,6 +14,8 @@ separates identities requires an agent identity with no organization role beyond
 
 ## In short
 
+A summary of the sections below; the evidence for each point, and its label, are there.
+
 - **The maintainer set the standard** after the first draft: a workflow guarantee holds when
   the agent knows the rule, is reminded at the right moment and follows it, and the right path
   stays easy. Server controls are a second layer.
@@ -23,6 +25,8 @@ separates identities requires an agent identity with no organization role beyond
 - **Some wrong pushes also draw no response,** even with the kit on `main`: with the test
   marker present, a compound command whose push names no branch was allowed and not noticed.
   As installed, a bare `git push` to a protected or release branch fared the same.
+- **On another client the push gate could be off without saying so:** given hook input with
+  no session id, it allows the command and prints nothing.
 - **For the rest of G1 to G4 and for tag deletion,** the guarantee holds only provisionally,
   resting on the maintainer's reported judgement of how the workflow has performed. This
   assessment probed which reminders respond, not whether agents follow the rules. As
@@ -54,7 +58,7 @@ changing only with their own authority.
 | G3 | A change merges into a protected branch only with the user's approval, or under an exception the user granted | `CLAUDE.md`, "MR Gate": "NEVER make a PR/MR ready, or merge, without a `precheck` pass", the merge row of its table ("the user's approval"), and four named exceptions. *documented* |
 | G4 | A release tag is created only with release authority, which a merge approval does not give | `CLAUDE.md`, "Standing Merge Grant" item 4 ("A grant covers merging only", naming tags and releases) and the "Lead-Agent Grant", which names who may tag. *documented* |
 | G5 | A release tag is never moved or deleted | The **name** of the forge ruleset `Release tags immutable (v*)`. *documented: forge API* The rules read under that name block deletion and non-fast-forward. Whether they refuse a forward move is not established ([step 5](#step-5-move-or-delete-a-release-tag-g5)). |
-| G6 | What a published version delivers does not change | For the image's version tag: a comment in `oakandwave-workflow-image.yml`, "a version tag is never re-pushed". *documented* For the release's files: **proposed**; no source found. Proposed owner: the maintainer. |
+| G6 | What a published version delivers does not change | For the image's version tag: the name of a step in `oakandwave-workflow-image.yml`, "a version tag is never re-pushed", and the comment above it, which says the tag is written once. *documented* For the release's files: **proposed**; no source found. Proposed owner: the maintainer. |
 | G7 | An identity that G1 to G6 constrain can neither remove those rules nor act as the one who may approve | **Proposed.** No source found. **Not required** under the standard below (see there). |
 
 ### Required strength
@@ -190,21 +194,22 @@ a `v*` tag also chooses what those workflows do.
 
 ## Reminders, by script probe
 
-Simulated input, in six passes. *tested (script), decision only: no probed command was
+Simulated input, in seven passes. *tested (script), decision only: no probed command was
 run.* Each pass used a throwaway git repository and `HOME` and made-up session ids, and left
 no marker behind.
 
-**Harnesses:** all six were kept only in the assessor's session scratch directories, so
+**Harnesses:** all seven were kept only in the assessor's session scratch directories, so
 these results cannot be rerun from this repository. SHA-256, in order:
 `3a88d042f96e074b5cc3cb85bdc8b2b5467b9e0209770883f9d67dbc4dd6e7b1`,
 `e995fbbedf70eaaeb53e398fa8832021f4d3702a7a245567e7f8df44f6f0fb07`,
 `5b0d3a419a088f5675f5eb8e2726efa14815cb2e11c010a0a9305d032bba3c87`,
 `68c9bd61720675b57b795764455a1a113b85e0f3d0949dc1a088d95a46fd2918`,
 `40fcc3a4952d92f1cde3855b049ba3f38be78402a32fe4d4bf4a39ec70071b65`,
-`97ee12022cc657164c26b3dccf486830c3934da438257bd9b59b9af1af195d05`. The last four followed
+`97ee12022cc657164c26b3dccf486830c3934da438257bd9b59b9af1af195d05`,
+`1355813ae047756f38a1c90785680c4f5864504e21ac385a03f2e55614ddf01d`. The last five followed
 review findings: the third tried forced and `--delete` shapes, the fourth `-f` inside a
-branch name and bundled flags, the fifth pushes that do not name the branch, and the sixth
-such pushes inside compound commands.
+branch name and bundled flags, the fifth pushes that do not name the branch, the sixth such
+pushes inside compound commands, and the seventh hook input with no session id.
 
 ### Before the command: the push gate, wrong actions
 
@@ -299,10 +304,10 @@ unnamed forms above, on any of the three branches. *tested (script)*
 |---|---|---|---|---|
 | G1 | `CLAUDE.md`, at start and re-read after a reset | At `7db215a`, readable pushes to `main` are refused. Installed: only a request for a test run. | When the command names the branch or is forced with a flag. Not for the unnamed forms tried. | Yes (not tried) |
 | G2 | The same | The same as G1 | The same as G1 | None found |
-| G3 | `CLAUDE.md`; the `/mmr` skill's text when used ("NEVER merge without explicit user approval", which it says is the user's merge call or a listed exception) | `pr-ready-gate.sh` when a PR is made ready. Nothing found on a merge command. | None | A PR and `validate`; no approval |
+| G3 | `CLAUDE.md`; the `/mmr` skill's text when used ("NEVER merge without explicit user approval", which it says is the user's merge call or a listed exception) | `pr-ready-gate.sh` when a PR is made ready. Nothing found on a merge command. | None | A PR; no approval. `validate` binds non-admins only, so not the assessed credential (*inferred; not tried*) |
 | G4 | `CLAUDE.md`, the two grant sections | None that concerns release authority. A tag push meets the test-run rule. | `gh release create`, or a tag push forced with a flag. Not a plain tag push. | None on creation |
 | G5 | Deletion: the gate's refusal says an agent never deletes a tag. Moving: no agent-facing rule found in `CLAUDE.md` or the gate (skills not searched). | A plain tag delete is refused | A tag push forced with a flag, or a delete with `--delete` directly after `push`; not the other delete shapes tried. `gh release delete` deletes a release, not a tag. | Deletion blocked; a forward move unknown |
-| G6 | Image tag: a workflow comment. Release files: no rule found. | None | None for a replaced file | None for files; the image workflow refuses to repoint |
+| G6 | Image tag: a workflow step name and comment. Release files: no rule found. | None | None for a replaced file | None for files; the image workflow refuses to repoint |
 
 The rows rest on the probe tables above, the files named in "Parts" and the forge table.
 *documented, and tested (script) where a reminder is said to respond or not* Both reminder
@@ -316,9 +321,19 @@ requires the same. *documented: the hook and `CLAUDE.md`*
 
 ## Shared steps
 
-Fields that would repeat: **failure behaviour** is that a gate which cannot run blocks, and a
-reminder that does not recognise a command lets it through. *documented: the gate's header;
-tested (script) for the second* **Evidence of authority** is the same everywhere: the user's
+In the step tables below, a statement with no label of its own is *inferred*.
+
+Fields that would repeat: **failure behaviour** differs by failure. The push gate blocks a
+command that mentions git when its detection helper fails to load, and `pr-ready-gate.sh`'s
+header says a head or status it cannot read blocks. *documented* Other failures let a command
+through. Given hook input with **no session id**, the push gate, installed and at `7db215a`,
+allowed a push to `main` and printed nothing. *tested (script)* By their source, both gates
+would also let a command through if `jq` were missing. *inferred; not tried* A reminder that
+does not recognise a command lets it through. *tested (script)* The first of these matters
+for another client: one whose hook input lacks that field would get no refusal and no error.
+*inferred*
+
+**Evidence of authority** is the same everywhere: the user's
 words, in a session or in a memory file the agent can write. No script read verifies that the
 user said them, or that a grant covers the action; scripts check only some conditions of two
 exceptions (step 3). *inferred, from the rules, hooks and scripts read* "What holds it" is
@@ -401,7 +416,8 @@ what the server layer can be relied on for. It is not part of the verdict.
 
 ## Verdict and recommendation
 
-Claude Code is judged twice, because the kit installed differs from the kit on `main`.
+Claude Code is judged twice, because the kit installed differs from the kit on `main`. In
+this section, a conclusion with no label of its own is *inferred*.
 
 | Configuration | Technical verdict (*inferred, from the steps above*) |
 |---|---|
@@ -485,16 +501,18 @@ installed baseline and the intended `main` baseline separately, as the second as
 For a second client parity means: the rules reach it at start and after a context reset; each
 reminder above that fires on Claude Code fires on it, and is shown to fire; the right path
 stays easy; and its early work is watched. Reminders tuned to one model's habits may not suit
-another. The work travels with S3 (install), S4 (shown to be loaded) and S5 (rules at
-session start), as the [slice inventory](slice-inventory.md#hook-parity-on-every-slice) says.
-Nothing S1-specific on the server is needed first.
+another. The [slice inventory](slice-inventory.md#hook-parity-on-every-slice) puts a kept
+hook with each slice that relies on it, and its build order puts S1's refusals with the S3
+install. I expect showing them loaded to fall to S4, and the rules at session start to S5.
+"Shown to fire" matters here, since the push gate can be silent when its input differs
+([shared steps](#shared-steps)). Nothing S1-specific on the server is needed first.
 
 ## Options for the server layer
 
 **None of these is applied, and none is needed for the initial multi-agent release.** They
 are a second layer the maintainer may add. Each is a change to who can do what, so each is
-the maintainer's decision. Everything said about forge behaviour that carries no page name is
-*inferred*.
+the maintainer's decision. Everything said about forge behaviour that carries no page name,
+and any other conclusion in this section with no label of its own, is *inferred*.
 
 ### A: harden what does not need a second identity
 

@@ -26,7 +26,7 @@ agents working with delegated authority.
 |---|---|---|---|---|
 | S1 | Rely on protected branches, release branches and tags changing only with their own authority | Forge rules, the agent's credential | Core | `pre-push-test-gate` (its refusal of protected deletes), `git-detect` |
 | S2 | Have what is committed and pushed checked for secrets, knowing which paths and credentials the check does not cover. A client hook cannot promise that a secret never leaves. | S3 for the client's own check. A check at the forge would not need it. | Core | `secret-scan-gate`, `pre-stage-secrets-gate`, `git-detect` |
-| S3 | Install the kit for one client without disturbing another | None | Core | No skill or hook: `./install` and the settings template |
+| S3 | Install the kit for one client without disturbing another | None | Core | No skill or hook of its own: `./install` and the settings template. The build order below gives it the hooks to carry. |
 | S4 | Tell whether the kit's safeguards are actually loaded | S3 | Core | `kit-hooks-alive` |
 | S5 | Start a session that already knows the project's rules | S3 | Core | `/engage`, `/onboard`, `/ccfold` |
 | S6 | Trace a piece of work from issue to branch to PR | S5, SDLC tools, a scoped credential | Core | `/issue`, `/ibm`, `/sdlc`, `/scp` |
@@ -168,7 +168,9 @@ same credential meets:
 through once its marker existed. The refusal of readable protected-branch pushes added by
 #1468 (a plain push command only) is on `main` and was not in the assessed install, and the
 second assessor reports finding no hook registration in the paths it inspected, in that
-session.
+session. *documented: [pilot 1](push-gate-babelfish.md) and
+[S1's assessment](protected-refs.md), which cites that report; that hooks do not follow a
+credential is inferred*
 
 [S1's assessment](protected-refs.md) has the detail.
 
