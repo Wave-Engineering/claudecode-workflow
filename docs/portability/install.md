@@ -294,9 +294,19 @@ silent without one; on this version it has one. The shell tool arrives as `tool_
 
 | Placement | Result |
 |---|---|
-| User-level `AGENTS.md` | Reached the model, whole at 26,848 bytes and at 41,370 |
-| Project `AGENTS.md`, 26,870 bytes | Reached the model whole |
-| Project `AGENTS.md`, 41,370 bytes | **Cut at exactly 32,768 bytes,** with no mention of it in the client's output |
+| User-level `AGENTS.md` | Sent to the stand-in model, whole at 26,848 bytes and at 41,370 |
+| Project `AGENTS.md`, 26,870 bytes | Sent to the stand-in model whole |
+| Project `AGENTS.md`, 41,370 bytes | **Cut at exactly 32,768 bytes.** The client's output said so (see the correction below). |
+
+**Correction, 2026-11-30 (#1480).** This document first said the output had "no mention" of
+the cut. **That was false.** The saved `codex exec --json` output of that same run holds an
+`error` item: `Loaded only 32768 of 41370 bytes from ... under the 32768-byte project
+instruction budget`. The script searched the output for `truncat`, `too large` and
+`exceed`, and the message uses none of them. The user-level run, where nothing was cut,
+also has a warning: `Combined user instructions use 41369 bytes, above the 32768-byte
+project_doc_max_bytes setting`. *tested (client): the saved output, reread; it is not
+preserved here.* [S5](rules-at-start.md) tested both messages again. The second assessor
+had judged the original finding credible from this document.
 
 *tested (client), one run each* The kit's `CLAUDE.md` is 26,848 bytes, which leaves 5,920
 if it is carried as a project file. A different configured limit, and several project files
