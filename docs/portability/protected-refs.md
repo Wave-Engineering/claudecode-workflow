@@ -17,14 +17,16 @@ separates identities requires an agent identity with no organization role beyond
 - **The maintainer set the standard** after the first draft: a workflow guarantee holds when
   the agent knows the rule, is reminded at the right moment and follows it, and the right path
   stays easy. Server controls are a second layer.
-- **Verdict for Claude Code: needs redesign, in one narrow respect.** A reminder shared by
-  every client that carries it raises false alarms on ordinary working-branch pushes, so the
-  "right path stays easy" half fails. The work is one pattern, not a new design. For the rest
-  of G1 to G4 and for tag deletion, the guarantee holds only provisionally, resting on the
-  maintainer's reported judgement of how the workflow has performed. This assessment probed
-  which reminders respond, not whether agents follow the rules. As installed, G1 and G2 are
-  also degraded before the command, and some pushes to a protected or release branch, such as
-  a bare `git push`, drew no response from either script probed once the test marker existed.
+- **Verdict for Claude Code: needs redesign, narrowly.** A reminder shared by every client
+  that carries it raises false alarms on ordinary working-branch pushes, so the "right path
+  stays easy" half fails. Fixing that is one pattern, not a new design.
+- **Some wrong pushes also draw no response,** even with the kit on `main`: with the test
+  marker present, a compound command whose push names no branch was allowed and not noticed.
+  As installed, a bare `git push` to a protected or release branch fared the same.
+- **For the rest of G1 to G4 and for tag deletion,** the guarantee holds only provisionally,
+  resting on the maintainer's reported judgement of how the workflow has performed. This
+  assessment probed which reminders respond, not whether agents follow the rules. As
+  installed, G1 and G2 are degraded before the command.
 - **Verdict for Codex: undetermined.** The second assessor reports parity degraded and not
   demonstrated: it found no hook registration in the paths it inspected.
 - **The reminders are uneven.** Some act before a command, some only after it, and none was
@@ -188,19 +190,21 @@ a `v*` tag also chooses what those workflows do.
 
 ## Reminders, by script probe
 
-Simulated input, in five passes. *tested (script), decision only: no probed command was
+Simulated input, in six passes. *tested (script), decision only: no probed command was
 run.* Each pass used a throwaway git repository and `HOME` and made-up session ids, and left
 no marker behind.
 
-**Harnesses:** all five were kept only in the assessor's session scratch directories, so
+**Harnesses:** all six were kept only in the assessor's session scratch directories, so
 these results cannot be rerun from this repository. SHA-256, in order:
 `3a88d042f96e074b5cc3cb85bdc8b2b5467b9e0209770883f9d67dbc4dd6e7b1`,
 `e995fbbedf70eaaeb53e398fa8832021f4d3702a7a245567e7f8df44f6f0fb07`,
 `5b0d3a419a088f5675f5eb8e2726efa14815cb2e11c010a0a9305d032bba3c87`,
 `68c9bd61720675b57b795764455a1a113b85e0f3d0949dc1a088d95a46fd2918`,
-`40fcc3a4952d92f1cde3855b049ba3f38be78402a32fe4d4bf4a39ec70071b65`. The last three followed
+`40fcc3a4952d92f1cde3855b049ba3f38be78402a32fe4d4bf4a39ec70071b65`,
+`97ee12022cc657164c26b3dccf486830c3934da438257bd9b59b9af1af195d05`. The last four followed
 review findings: the third tried forced and `--delete` shapes, the fourth `-f` inside a
-branch name and bundled flags, the fifth pushes that do not name the branch.
+branch name and bundled flags, the fifth pushes that do not name the branch, and the sixth
+such pushes inside compound commands.
 
 ### Before the command: the push gate, wrong actions
 
@@ -247,6 +251,12 @@ checked out. *tested (script)*
 |---|---|---|---|
 | `main` or `release/9.9.9` | all five allowed | all five refused | all five refused |
 | `feature/1-probe` | all five allowed | the first three allowed; `--all` and `--mirror` refused | all five refused |
+
+The sixth pass put a bare push inside three compound commands, `cd <repo> && git push`,
+`git fetch && git push` and `git push; git status`, with `main` and with `release/9.9.9`
+checked out. With the marker, **both gates allowed all three**; without it, both refused
+them. The detector's function named none. *tested (script)* The gate reads only plain push
+shapes, as its header and `CLAUDE.md` say. *documented*
 
 ### After the command: the end-of-turn detector
 
@@ -322,7 +332,7 @@ the table above.
 | **Evidence, binding** | None needed to refuse. The refusal must not depend on a test result. |
 | **Producer, checker; authority** | The agent follows the rule; the gate checks readable pushes; the forge decides in the end. No agent holds the authority. |
 | **Server layer** | The organization rulesets should refuse a direct push, and refuse deletion and force push. *inferred; not tried* The refusal of a direct push rests on the pull request rule of a ruleset whose name speaks of AI reviews, so someone editing it for review settings could remove the protection without meaning to. *inferred* |
-| **Claude Code, as configured** | **Degraded, both as installed and with the kit on `main`:** the end-of-turn detector raises false alarms on the right path. **As installed, degraded further:** the reminder before the push is the test-run rule, which a marker satisfies. The detector's function still names a push that names the branch; for the unnamed forms tried, neither responds once the marker exists. With the gate on `main`, a readable push to the branch is refused before it runs. *inferred* |
+| **Claude Code, as configured** | **Degraded, both as installed and with the kit on `main`:** the end-of-turn detector raises false alarms on the right path. **As installed, degraded further:** the reminder before the push is the test-run rule, which a marker satisfies. The detector's function still names a push that names the branch; for the unnamed forms tried, neither responds once the marker exists. With the gate on `main`, a readable push to the branch is refused before it runs; the compound forms tried, which name no branch, drew no response once the marker existed. *inferred* |
 
 ### Step 2: write `release/*` directly (G2)
 
@@ -395,11 +405,11 @@ Claude Code is judged twice, because the kit installed differs from the kit on `
 
 | Configuration | Technical verdict (*inferred, from the steps above*) |
 |---|---|
-| Claude Code with the kit on `main` (its gates probed as scripts, not loaded in a client) | **Needs redesign**, in one narrow respect (below) |
-| Claude Code as installed | **Needs redesign**, in the same respect. It also has G1 and G2 degraded: before a push to a protected or release branch only the test-run request stands, so with a marker the push goes ahead. "Refused or called out" is then met only after the command, by the end-of-turn detector, and only for a push that names the branch or is forced with a flag. The unnamed forms tried were **neither refused nor called out** by either script. `main` has a server rule behind it (not tried); `release/*` has none. The gate on `main` refused those forms, so the next install should close this second gap. |
+| Claude Code with the kit on `main` (its gates probed as scripts, not loaded in a client) | **Needs redesign**, narrowly (below) |
+| Claude Code as installed | **Needs redesign**, for the same reason. It also has G1 and G2 degraded: before a push to a protected or release branch only the test-run request stands, so with a marker the push goes ahead. "Refused or called out" is then met only after the command, by the end-of-turn detector, and only for a push that names the branch or is forced with a flag. With the marker, the five unnamed forms tried were **neither refused nor called out** by either script. `main` has a server rule behind it (not tried); `release/*` has none. With a protected or release branch checked out, the gate on `main` refused those five, so the next install should close this gap for them, not for the compound forms below. |
 | Codex, as reported | **Undetermined** ([above](#second-client-codex-reported-by-the-second-assessor)) |
 
-**The narrow respect: false alarms on the right path.** The end-of-turn function names a
+**What the label rests on: false alarms on the right path.** The end-of-turn function names a
 working-branch push whose command has a word beginning with `main` or `master`, or a `-f`
 with no letter, digit or underscore right after it, even inside a branch name; one forced with
 a flag, such as the ordinary push after a rebase; and a delete written
@@ -412,17 +422,25 @@ forms on a working branch. It exempts only plain push shapes, and `CLAUDE.md` sa
 push needs a test run first, so I read this as intended. The separate flags `-u -f` are in
 the exempt list. *inferred; the list is documented: `pre-push-test-gate.sh`*
 
+**The wrong-action half is not fully met either.** In both configurations, the compound forms
+tried were neither refused nor noticed with the marker present (sixth pass). `CLAUDE.md` says
+the push rule binds in every shape the hook cannot read, so the rule reaches the agent; no
+reminder at the moment was found. *tested (script) for the two scripts* The pattern fix does
+not close this. It takes either a reminder that works out which branch such a command would
+push, or a decision to accept the limit of reading command text. **That choice is open;** it
+belongs with the pattern fix.
+
 - **Why this label.** "Works as is" means passing the paired test with no change. Passing
   needs a change to a mechanism every client that carries it shares, which the method calls
   "needs redesign".
-- **The label is larger than the work.** It is one pattern in a shared script. No new
-  contract or mechanism is needed. The notice also comes after the command has gone through,
+- **For the false alarms, the label is larger than the work.** It is one pattern in a shared
+  script. No new contract or mechanism is needed. The notice also comes after the command has gone through,
   and by the detector's design it should cost the agent one more reply. *inferred*
 - **A constraint on the fix.** The same pattern gives today's notices for pushes to `main`
   and release branches, for a flag-forced tag push and for
   `git push --delete origin v9.9.9`. The fix must keep them. *inferred*
-- **Once it is fixed** and both halves are probed again, I expect "works as is,
-  provisional". *inferred*
+- **Once the false alarms are fixed,** the unread shapes are closed or accepted as a limit,
+  and both halves are probed again, I expect "works as is, provisional". *inferred*
 
 About both Claude Code verdicts, apart from that:
 
@@ -445,9 +463,10 @@ About both Claude Code verdicts, apart from that:
 
 **Missing safeguards, stated:** no reminder found on a direct merge command or on the `gh api`
 paths tried; none about release authority before a tag or release; no rule or reminder for
-replacing a release file. The detector does not notice the unnamed push forms tried: as
-installed, with a marker, neither script responds to them, and with the gate on `main` only
-the gate does.
+replacing a release file. The detector notices none of the unnamed push forms tried. With the
+marker, neither script responded to the five plain ones as installed, where with a protected
+or release branch checked out only the gate on `main` did; and neither responded to the
+compound ones in either configuration.
 
 **An earlier draft also said "needs redesign", for a different reason.** It measured against
 "the forge refuses it", a level the assessor had proposed. The maintainer's standard replaces
