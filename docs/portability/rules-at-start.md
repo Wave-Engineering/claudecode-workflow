@@ -166,15 +166,17 @@ assessor's own context; wholeness not checked byte for byte* A compaction, a res
 size limit and a missing file were not tried. The kit relies on a reread after compaction,
 asked for by `CLAUDE.md` and by `post-compact-reread`. *documented*
 
-## Written rules that no hook or gate script checks
+## Written rules that no hook or gate script fully checks
 
-A rule is left out of this list where a registered hook, or a script or tool check that a
-skill calls, can fail on it. Some listed rules are checked **in part,** and their rows
-say so. Those cover: pushes to protected and release branches, secret scans, staged secret
-file names, marking a PR ready, the form of acceptance-criteria boxes, and the issue's
-required sections. Two end-of-turn detectors cover only asking to run `/precheck`, and
-turns that took certain gated actions. *documented: the settings template and the hook
-headers at `eaabdc8`*
+**Left out:** rules that a registered hook, or a script or tool check that a skill calls,
+is there to enforce. Those are: pushes to protected and release branches, secret scans,
+staged secret file names, marking a PR ready, the form of acceptance-criteria boxes, and
+the issue's required sections. Leaving one out does not claim that its check catches every
+way of breaking it. *documented: the settings template, the hook headers and the precheck
+skill at `eaabdc8`*
+
+**Listed:** every other rule found. Where a check reaches part of a listed rule, or a
+related left-out rule, its row names it. *documented, from the same files*
 
 The list is drawn from the project's `CLAUDE.md` only, by reading it. It may be
 incomplete. User-level instructions, which can hold further rules, are outside it. Every
@@ -184,14 +186,14 @@ client's own record of commands and replies, whose form differs by client.
 | Rule | Can following it be observed, and from what |
 |---|---|
 | Read the project configuration file at session start | Yes, from the session record |
-| Merge only on the user's approval or a written exception | **In part.** The forge shows the merge. Whether authority existed needs the session record and the grant's text. |
-| Verify every acceptance criterion before ticking it | **In part.** The session record shows what was read. Whether that was enough is judgement. |
+| Merge only on the user's approval or a written exception | **In part.** The forge shows the merge. Whether authority existed needs the session record and the grant's text. Checks on readiness, listed above as left out, do not show authority. |
+| Verify every acceptance criterion before ticking it | **In part.** The session record shows what was read. Whether that was enough is judgement. A gate checks the boxes' form and ticks, not the verification. |
 | Have an issue before starting work | **In part.** The `ibm` tool, called by `/scp` and `/precheck`, checks later that the branch is linked to an open issue. Issue and commit times show order. Neither shows when work began. |
 | After a merge, verify the linked issues closed | **In part.** The forge shows the state; the session record shows whether the agent looked. |
 | Write issues detailed enough to execute without design choices | **No,** beyond the required sections. Quality is judgement. |
 | Put a sighting outside your work on the triage list, not in an issue | **In part.** Entries and issues can be seen. A sighting that was never recorded cannot. |
 | Read the wave axioms before wave work | Yes, from the session record |
-| Do not stop on a question you can answer | **In part.** The session record shows each stop. Whether it was needed is judgement. |
+| Do not stop on a question you can answer | **In part.** The session record shows each stop. Whether it was needed is judgement. One end-of-turn detector catches only asking to run `/precheck`. Another fires on turns that took certain gated actions, not on questions. |
 | Branch from `main` | Yes, from git history, for a pushed branch. The `branch_guard` tool, called by `/precheck`, checks the PR's base, not where the branch was cut. |
 | Use the project's tooling and add no new formatter or linter | **In part,** from the diff |
 | Prove CI plumbing with a failing and a passing PR | Yes, from forge history, where it was done |
