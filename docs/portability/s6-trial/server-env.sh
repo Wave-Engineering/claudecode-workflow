@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# S6 first probe: register the SDLC server on Codex in an empty client home and record
-# (a) what environment and directory the server process gets, (b) which tools the model
-# is offered. Local stand-in model, no network, no credential.
-# Usage: probe1.sh <work_dir under /tmp> <repo_root>
+# S6: register the SDLC server on Codex in an empty client home and record (a) what
+# environment and directory the server process gets, (b) which tools the model is
+# offered. Local stand-in model, no network, no real credential.
+# Usage: server-env.sh <work_dir under /tmp> <repo_root>
 set -euo pipefail
 work="$(readlink -f "$1")"
 repo="$(readlink -f "$2")"
@@ -37,7 +37,7 @@ done
 {
 	printf 'model = "stand-in"\nmodel_provider = "standin"\n'
 	printf '[model_providers.standin]\nname = "standin"\nbase_url = "http://127.0.0.1:%s/v1"\nwire_api = "responses"\n' "\$(cat "$box/out/port")"
-	printf '[mcp_servers.sdlc-server]\ncommand = "$box/bin/wrapper.sh"\n'
+	printf '[mcp_servers.sdlc-server]\ncommand = "$box/bin/wrapper.sh"\nrequired = true\n'
 } >"\$HOME/.codex/config.toml"
 cd "$box/proj" || exit 1
 env | cut -d= -f1 | sort | tr '\n' ' ' >"$box/out/client-env.txt"

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# S6 second probe: call the SDLC server's ibm tool from Codex, with a fake gh that logs
-# each call and whether it saw a token variable. Scratch repository, no network.
-# Usage: probe2.sh <work_dir under /tmp> <repo_root> <this dir>
+# S6: call the SDLC server's ibm tool from Codex, with a fake gh that logs each call and
+# whether it saw a token variable. Scratch repository, no network.
+# Usage: ibm-calls.sh <work_dir under /tmp> <repo_root>
 set -euo pipefail
 work="$(readlink -f "$1")"
 repo="$(readlink -f "$2")"
-here="$(readlink -f "$3")"
+here="$(cd "$(dirname "$0")" && pwd)"
 [[ "$work" == /tmp/* ]] || exit 1
 s3="$repo/docs/portability/s3-trial"
 box="$work/box"
@@ -52,7 +52,7 @@ done
 {
 	printf 'model = "stand-in"\nmodel_provider = "standin"\n'
 	printf '[model_providers.standin]\nname = "standin"\nbase_url = "http://127.0.0.1:%s/v1"\nwire_api = "responses"\n' "\$(cat "\$c/port")"
-	printf '[mcp_servers.sdlc-server]\ncommand = "$box/bin/sdlc-server"\n'
+	printf '[mcp_servers.sdlc-server]\ncommand = "$box/bin/sdlc-server"\nrequired = true\n'
 	cat "\$c/extra.toml"
 } >"\$HOME/.codex/config.toml"
 cd "\$c/proj" || exit 1
