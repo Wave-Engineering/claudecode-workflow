@@ -13,6 +13,9 @@ tool. (#1466)
 | [push-gate-comparison.md](push-gate-comparison.md) | Where they agreed, disagreed and settled |
 | **Slice S1, protected branches, release branches and tags** | |
 | [protected-refs.md](protected-refs.md) | Detailed assessment: what reminds an agent today, and server and credential options held for later |
+| **Slice S2, checking commits and pushes for secrets** | |
+| [secrets.md](secrets.md) | What the two secret hooks and a throwaway Git-run check stop on Codex, what gets past both, and what neither covers |
+| [s2-trial/](s2-trial/README.md) | The trial's harness |
 | **Slice S3, installing for one client without disturbing another** | |
 | [install.md](install.md) | What `./install` writes, three routes to Codex tried, which hooks act there, and the installer shape proposed |
 | [s3-trial/](s3-trial/README.md) | The trial's harness |
