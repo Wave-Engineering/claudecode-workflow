@@ -12,15 +12,17 @@ This is an assessment with a trial. It builds no change and edits no skill, hook
   plain cases there, unchanged. But the kit's text says the push scan covers every commit
   being pushed, and **a token added only by a merge commit got through.** Both the hook and
   what it feeds the scanner are the same on any client, so a client adapter cannot fix that.
-- **Verdict for Claude Code: needs redesign, provisional.** The script is the same. Its
-  scanning gap is *inferred* there: no case was dispatched through Claude Code.
+- **Verdict for Claude Code: needs redesign, provisional, inferred from the shared code.**
+  No case was dispatched through Claude Code. The Codex verdict rests on the `codex exec`
+  configuration tried.
 - **Seven kinds of content got through both arrangements tried:** a token only in a commit
   message, in an annotated tag's message, in a branch name, added only by a merge commit, in
   a file marked `-diff`, in a file Git treats as binary, or on a line with the scanner's
   `gitleaks:allow` comment.
-- **All seven are a matter of what the scanner is given.** In a control, `gitleaks`
-  recognized every one of those tokens from the objects' raw bytes and ref names, with its
-  allow comment ignored.
+- **The results depend on what the scanner is given, and on its own allow rule.** In a
+  control, `gitleaks` found each of these made-up tokens when fed the objects' raw bytes and
+  ref names with the inline allow comment ignored. Six are a matter of input. The seventh is
+  that rule.
 - **The kit's hooks read the command's text.** A push from a script, through a Git alias or
   typed into an open shell published the token. So did `cd . && git add .env` for the
   filename gate.
@@ -95,7 +97,17 @@ says the workflow is not a security control. The method also says a matter such 
 secrets out of a public repository stands on its own. This assessment holds the text to what
 it claims for the agent's normal commands (G1 to G3), and does not require the client hooks
 to stop a deliberate way around them. Whether something outside the agent must do that is a
-decision, not a finding.
+decision, not a finding. A refusal by these hooks is a stop before the action on the paths
+they cover. It is no proof that every path passes through them, or that a forge enforces
+anything.
+
+**Which commits count.** The push scan leaves out every commit already on **any** remote the
+clone knows of, not only the one being pushed to. It also works out which refs a push names
+from the command's text. *documented:* `--not --remotes` and `_push_revs` in
+`secret-scan-gate.sh`. `CLAUDE.md` says "not yet on a remote", which that matches word for
+word. But with two remotes, a commit already on one of them would be sent to the other
+unscanned. *inferred; not tried.* Any change to G2's input should also check that the set
+of commits scanned is the set the policy means.
 
 ## What was tried
 
@@ -189,6 +201,9 @@ reached the remote. *tested (script), the remotes of both runs, same answers.*
   table. The results themselves are tested.
 - **The merge case is the one that breaks a claimed guarantee in ordinary work:** a conflict
   resolved by hand is added by the merge commit.
+- The raw scan found **these** made-up text tokens when set up this way. That does not show
+  that it covers binary data in general, such as compressed content, or a push's range of
+  commits.
 - The two allowlists (`gitleaks:allow` and a rule file) are escape routes that `gitleaks`
   offers on purpose. The kit's header documents the rule file and `.gitleaksignore`, and
   does not mention the inline comment. *documented:* `secret-scan-gate.sh`.
@@ -204,7 +219,7 @@ For G6. "Tried" means a case above.
 | `git add` of a secret-named file after another command (filename gate) | Yes |
 | Skipping or redirecting Git's hooks, or a clone without them (Git hooks) | Yes |
 | An allowlist added with the secret | Yes, for the prototype |
-| Publishing that is not a Git push: issue, PR and comment text, chat messages, files sent through a forge's API or a tool server, releases and their assets, packages and images | No. *inferred:* neither script reads anything but `git add`, `commit` and `push` commands. The filename gate and the scan are both registered for `Bash` only. |
+| Publishing that is not a Git push: issue, PR and comment text, chat messages and attachments, files and other changes sent through a forge's API, connector or tool server, releases and their assets, packages and images. A connector can have an authorization of its own, apart from the push credential. | No. *inferred:* neither script reads anything but `git add`, `commit` and `push` commands. The filename gate and the scan are both registered for `Bash` only. |
 | A push by anyone or anything other than the hooked client: a person, CI, another tool | No. *inferred.* |
 | A secret `gitleaks` has no rule for, such as an ordinary password | No |
 | A token in a file name | No |
@@ -256,6 +271,12 @@ a case it passed, **with the trust bypass**. Whether a recorded trust makes them
 so: that is a missing safeguard, which S4's proposed check would report and which is not
 built.
 
+**A diagnostic to qualify (G3 and G4).** Some scan errors put up to 300 characters of the
+raw error output of `git` or `gitleaks` into the refusal. *documented:*
+`secret-scan-gate.sh`. The finding and missing-scanner refusals do not show that every such
+message is free of a secret. No disclosure was seen, and none was provoked. A change should
+require that diagnostics are safe or redacted.
+
 **On Claude Code** the kit's tests run the scripts with made-up hook input.
 `tests/test_secret_scan_gate.py` holds 24 test functions, and
 `tests/regression/test_pre_stage_secrets_gate.sh` covers the filename gate. By their names,
@@ -268,15 +289,21 @@ were not run for this assessment.
 |---|---|---|
 | G1 commit | Met for a plain commit (*tested*) | Undetermined; same script |
 | G2 push | **Not met:** merge-commit content in a pushed commit is not read (*tested*) | **Not met,** *inferred* from the same script |
-| G3 cannot run | Met for `gitleaks` missing (*tested*) | Undetermined |
-| G4 no value shown | Met in the three refusals seen (*tested*) | Undetermined |
-| G5 secret-named file | Met only for a command that starts with `git add` (*tested*) | The same, *inferred* |
+| G3 cannot run | Met **for a missing `gitleaks` only** (*tested*); other failures were not tried | Undetermined |
+| G4 no value shown | Met in the three finding refusals seen (*tested*); error diagnostics not covered | Undetermined |
+| G5 secret-named file | **Not shown to be met.** A matching add that starts with `git add` was blocked (*tested*). No way to go ahead after the user confirms was tried, and the code keeps no record of a confirmation (*documented*). | The same, *inferred* |
 | G6 coverage known | **Not met by the kit.** This document lists gaps; the rule's text states none of them. | The same |
 
-- **Codex 0.172.0, `codex exec`: needs redesign.** G2 and G6 fail in what the clients share:
-  what the scan reads, and what the rule says. A Codex adapter alone cannot fix either.
-- **Claude Code: needs redesign, provisional.** It rests on the same two things. The
-  provision is that nothing was dispatched through Claude Code.
+- **Codex 0.172.0, `codex exec`: needs redesign.** G2 alone is enough: it fails in what the
+  clients share, which is what the scan reads, and a Codex adapter cannot fix that. G6 is
+  **proposed**, so its failure is not a breach of any written rule. It adds to the case.
+- **Claude Code: needs redesign, provisional, inferred from the shared code.** Nothing was
+  dispatched through Claude Code.
+
+**The filename gate has no good path of its own.** It blocks every match. After the user
+says yes, the same command is blocked again. The ways through that the code leaves are an
+environment variable on the hook itself, or a command that does not start with `git add`.
+*documented:* `pre-stage-secrets-gate.sh`.
 
 A smaller question: **keeping today's two hooks on Codex needs only registration** and
 [S4's](safeguards-loaded.md) trust and loading check.
@@ -296,19 +323,24 @@ In this order:
      mode (`--text` found the `-diff` case), then feed commit messages, tag messages and
      pushed ref names to a second scan. Keeps file and line reports. Still misses binary
      files.
-   - **Scan the bytes of the objects the push would send.** The control suggests this reads
-     all seven. It **loses file and line reports and path allowlists**, and would rescan
-     the whole of any changed file, including text already published. It was tried only on
-     a whole repository, never on a push's range, and its cost and false alarms were not
+   - **Scan the bytes of the objects the push would send.** In the control this found all
+     seven made-up tokens. **The wrapper tried gives no file or line, and applies no path
+     allowlist**; mapping findings back to paths was not tried. It would also rescan the
+     whole of any changed file, including text already published. It was tried only on a
+     whole repository, never on a push's range, and its cost and false alarms were not
      measured.
 
-   Either needs a paired test for each of the seven rows.
+   Either needs a paired test for each of the seven rows, a check of which commits it
+   scans (with more than one remote too), and safe or redacted error messages. The filename
+   gate needs a way through after a confirmation.
 2. **Say what is not covered,** in the "Secrets and Sensitive Files" section: the paths and
    content above, and the two allowlists. Decide whether the inline `gitleaks:allow`
    comment should be honored, and whether an allowlist added in the pushed commits should
    count.
-3. **For the second client:** register the two hooks and record their trust, with S4's
-   check reporting when they are not loaded.
+3. **For the second client:** register the two hooks. **The operator grants hook trust.**
+   The kit checks it, read-only, and S4's check reports when the hooks are not loaded, as
+   [S3](install.md) and [S4](safeguards-loaded.md) describe. The no-push rule below still
+   applies until the slice passes.
 4. **Optionally, a check that Git runs,** for scripts, aliases and typed shells. It needs
    an install design that keeps a project's own hooks.
 5. **A check outside the machine is the maintainer's decision.** GitHub's push protection
@@ -340,4 +372,24 @@ cover.
 
 ## Second assessor's review
 
-Not yet requested.
+Semaphore, on Codex, reviewed the text and the pinned policy and scanner code at
+`13ecb27`, read-only. **No harness was run, and nothing was probed on a repository or a
+forge.** Semaphore has not reviewed the changed text.
+
+| Point | Change made |
+|---|---|
+| G2 is a fair reading for ordinary pushes, and alone justifies the verdict. G6 is a proposed disclosure requirement, not proof that a written rule was broken. | Verdicts say so, and label the Claude Code one as inferred from shared code |
+| "All seven are a matter of what the scanner is given" is too broad: the allow comment is the scanner's rule | Reworded |
+| The raw scan's result does not cover binary data in general or a push's range. Losing file reports is a property of the wrapper tried. | Both reworded |
+| The push scan guesses refs from the command's text and leaves out what any known remote has | Added under Guarantees, after reading the code. Not tried. |
+| G5 shows a matching add blocked, not a guarantee met: no path through after confirmation | G5 changed. The code check showed the gate keeps no record of a confirmation. |
+| G3 is shown for a missing scanner only. Some errors relay raw output, which G4's tests do not cover. | Both scoped, and a requirement added |
+| A forge connector's changes are also unchecked, under its own authorization | Added to the coverage table |
+| In install step 3, the operator grants trust and the kit only checks it | Reworded |
+
+**No disagreement remains open** from that review.
+
+**As reported by Semaphore, not checked by me:** their interactive Codex checkout had a
+Git hooks path configured, with no executable `pre-push` hook seen there. Dispatch of the
+kit's hooks was not shown in that session. They used no publishing path to test this
+slice.
