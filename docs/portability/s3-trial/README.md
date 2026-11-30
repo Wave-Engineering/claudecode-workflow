@@ -64,7 +64,13 @@ rerun from here:**
 - the `features list` checks on `unified_exec` and `unified_exec_tty`;
 - the searches of the recorded model requests for the post-compaction reminder and for
   the user-level rules after compaction;
-- the `--check` runs on a fresh install, before and after rebuilding `dist/`.
+- the `--check` runs on a fresh install, before and after rebuilding `dist/`;
+- the generation and search of the client's protocol schema for a way to remove an import;
+- the runs of `skillcmp.py`, which no script calls.
+
+`skills-test.sh` expects `home-c`, from the full import, and `rs2/home`, the output of a
+hand-run `rulesync` conversion. No script here creates either. `rulesync-report.sh` writes
+its own copy to `rs3/`.
 
 `cut-point.py` was run by hand on a case's recorded requests; no script calls it.
 
