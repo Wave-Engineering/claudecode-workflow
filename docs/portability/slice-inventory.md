@@ -49,7 +49,10 @@ Two dependencies are not slices, and a skill or hook list does not show them:
 - **SDLC tools:** the SDLC server's tools for issues, branch checks, CI status and PRs, or
   command-line equivalents. The second assessor reports that, after a safe install, **this is
   what would stop their client first**: the chat server it has installed offers none of the
-  issue, branch or check tools.
+  issue, branch or check tools. In [S6's trial](work-tracking.md), on the first assessor's
+  host, with `codex-cli 0.172.0` `exec` and an empty client home, registering the SDLC server
+  supplied issue, branch and PR tools, against a stand-in forge (2026-11-30). The second
+  assessor's own setup was not tested, and the CI tools were not tried.
 - **A way to tell a person:** by default `/precheck` posts its notice to a chat channel and
   also speaks it, which are parts of S12 and S15. S7 needs the smallest part of either, or
   another route that has been checked to reach a person. It does not need S13.

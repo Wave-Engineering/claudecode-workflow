@@ -25,6 +25,9 @@ tool. (#1466)
 | **Slice S5, starting a session that already knows the project's rules** | |
 | [rules-at-start.md](rules-at-start.md) | Which instruction-file text a Codex session is sent at start, after a compaction and on resume, and which written rules no hook or gate script is there to enforce |
 | [s5-trial/](s5-trial/README.md) | The trial's harness |
+| **Slice S6, tracing work from issue to branch to PR** | |
+| [work-tracking.md](work-tracking.md) | Whether the SDLC server's tools reach Codex and run there, what lets them, which checkout they act on, and what the credential has to do |
+| [s6-trial/](s6-trial/README.md) | The trial's harness |
 | **Pilot 2, waking an idle agent** | |
 | [wake-up.md](wake-up.md) | Shared contract, Claude Code, review and disagreements |
 | [wake-codex.md](wake-codex.md) | The Codex configuration, by the second assessor |
