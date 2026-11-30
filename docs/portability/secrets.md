@@ -30,7 +30,9 @@ This is an assessment with a trial. It builds no change and edits no skill, hook
   six other ways.
 - **No check outside the machine was observed.** This repository's GitHub secret scanning
   and push protection read `disabled`, and CI does not scan the repository. GitHub
-  documents a per-account push protection that was not checked.
+  documents a per-account push protection that was not checked. **Update, 2026-11-30:**
+  both settings were turned on after this assessment. See
+  [A check outside the machine](#a-check-outside-the-machine).
 - **So the slice does not pass yet.** Under the inventory's rule, the second client does not
   push until it does.
 - **Porting recommendation: port the two hooks as reminders,** after the push scan's input is
@@ -268,6 +270,17 @@ credential was used or read for this trial.
 
 So whether a forge check would close any gap above is **unknown**.
 
+**Update, 2026-11-30, after the assessment.** The points above are the state the
+assessment read. The maintainer then decided to turn on secret scanning and push
+protection for this repository
+([#1490](https://github.com/Wave-Engineering/claudecode-workflow/issues/1490)). After the
+change, both read `enabled`, and the other `security_and_analysis` settings read
+`disabled`. The history scans started by the change (`git`, issues, pull requests and
+discussions) completed, and the alerts API then listed **no alerts**. *tested (script):*
+reads of the repository, `secret-scanning/scan-history` and `secret-scanning/alerts`
+endpoints. **No push was made to see push protection block one.** The zero count says
+nothing about the rows above, so their coverage is still unknown.
+
 ## The shared steps
 
 | Field | Commit check | Push check | Secret-named file |
@@ -365,7 +378,8 @@ In this order:
 5. **A check outside the machine is the maintainer's decision.** GitHub's push protection
    is a candidate. Its coverage of the rows above is unknown, and finding out means
    changing a setting or testing on a throwaway repository, neither of which this
-   assessment did.
+   assessment did. **Update, 2026-11-30:** the maintainer turned it on
+   ([above](#a-check-outside-the-machine)). Its coverage is still unknown.
 
 **A correction to the inventory.** It said a second client would not run the present check
 unchanged. In this trial Codex ran both scripts unchanged once registered, with the trust
