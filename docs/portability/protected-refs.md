@@ -415,7 +415,8 @@ with no letter, digit or underscore right after it, even inside a branch name; o
 a flag, such as the ordinary push after a rebase; and a delete written
 `git push --delete <remote> <branch>`. The push gate allowed each example of these that was
 tried. The branch-write test asks that such work go through "with no reminder that does not
-apply", so its right half **fails**.
+apply", so its right half **fails**. *inferred, from the detector's pattern (documented) and
+the probes of the examples (tested, script)*
 
 **Not counted against it:** the gate refusing, without a marker, `-fu`, `-uf` and the unnamed
 forms on a working branch. It exempts only plain push shapes, and `CLAUDE.md` says an unusual
@@ -463,7 +464,8 @@ About both Claude Code verdicts, apart from that:
   reminder before it, G3 and G4 are not met, and that would be new hook work in the shared
   layer.
 
-**Missing safeguards, stated:** no reminder found on a direct merge command or on the `gh api`
+**Missing safeguards, stated** (*inferred, from the files named in "Parts" and the script
+probes*)**:** no reminder found on a direct merge command or on the `gh api`
 paths tried; none about release authority before a tag or release; no rule or reminder for
 replacing a release file. The detector notices none of the unnamed push forms tried. With the
 marker present:
