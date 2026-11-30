@@ -16,6 +16,9 @@ tool. (#1466)
 | **Slice S3, installing for one client without disturbing another** | |
 | [install.md](install.md) | What `./install` writes, three routes to Codex tried, which hooks act there, and the installer shape proposed |
 | [s3-trial/](s3-trial/README.md) | The trial's harness |
+| **Slice S4, telling whether the safeguards are loaded** | |
+| [safeguards-loaded.md](safeguards-loaded.md) | What the start marker and `./install --check` show, hook states on Codex, and the smallest check that would tell them apart |
+| [s4-trial/](s4-trial/README.md) | The trial's harness |
 | **Pilot 2, waking an idle agent** | |
 | [wake-up.md](wake-up.md) | Shared contract, Claude Code, review and disagreements |
 | [wake-codex.md](wake-codex.md) | The Codex configuration, by the second assessor |
