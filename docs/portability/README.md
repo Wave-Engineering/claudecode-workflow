@@ -31,6 +31,9 @@ tool. (#1466)
 | **Slice S7, ready only after review and checks on the exact head** | |
 | [review-gate.md](review-gate.md) | Which ways of making a PR ready the precheck gate's hook, scripts and server stop on Codex, what a pass proves, whether a reminder fires, and what ties a pass to a session |
 | [s7-trial/](s7-trial/README.md) | The trial's harness |
+| **Slice S8, merge only with the user's authority** | |
+| [merge-authority.md](merge-authority.md) | Which ways of merging the kit's hooks, detectors and server stop or call out on Codex, where merge authority comes from, whether a hook can see a server merge, and whether two agents in a checkout can share a grant holder's name |
+| [s8-trial/](s8-trial/README.md) | The trial's harness |
 | **Pilot 2, waking an idle agent** | |
 | [wake-up.md](wake-up.md) | Shared contract, Claude Code, review and disagreements |
 | [wake-codex.md](wake-codex.md) | The Codex configuration, by the second assessor |
