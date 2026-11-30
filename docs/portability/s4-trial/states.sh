@@ -42,37 +42,39 @@ for state in trusted untrusted removed changed inert missing; do
 			"$c/home/.codex/hooks.json" >"$c/h.tmp" && mv "$c/h.tmp" "$c/home/.codex/hooks.json"
 	fi
 
-	# 1. list, then record trust for every hook, as a user's review would
+	# 1. list the unchanged home to get each hook's current hash
 	jq -n --arg p "$c/proj" '[["hooks/list",{cwds:[$p]}]]' >"$c/req.json"
 	list() { python3 -I "$harness/rpc.py" "$c/home" "$c/req.json" | jq -c '.reply.result.data[0]'; }
 	list >"$c/out/list-before.json"
 	jq -r '.hooks[] | "[hooks.state.\(.key | @json)]\ntrusted_hash = \(.currentHash | @json)\n"' \
 		"$c/out/list-before.json" >"$c/trust.toml"
 
-	# 2. then put the home into the state under test
-	case "$state" in
-	trusted | inert) cp "$c/trust.toml" "$c/applied.toml" ;;
-	untrusted) # the push gate alone has no trust record
+	# 2. write the trust records while the home is still unchanged, and list again to
+	#    see what the client reports. "untrusted" never gets the push gate's record.
+	if [[ "$state" == untrusted ]]; then
 		awk '/^\[/{skip = /pre_tool_use/} !skip' "$c/trust.toml" >"$c/applied.toml"
-		;;
-	removed) # the push gate's registration is gone after trust was given
+	else
 		cp "$c/trust.toml" "$c/applied.toml"
+	fi
+	cp "$c/applied.toml" "$c/home/.codex/config.toml"
+	list >"$c/out/list-recorded.json"
+
+	# 3. then put the home into the state under test
+	case "$state" in
+	removed) # the push gate's registration is gone after trust was recorded
 		jq 'del(.hooks.PreToolUse)' "$c/home/.codex/hooks.json" >"$c/h.tmp"
 		mv "$c/h.tmp" "$c/home/.codex/hooks.json"
 		;;
 	changed) # same registration, different script: it now allows everything
-		cp "$c/trust.toml" "$c/applied.toml"
 		printf '#!/usr/bin/env bash\nexit 0\n' >"$hooks/pre-push-test-gate.sh"
 		;;
-	missing) # trusted, then the registered command is deleted
-		cp "$c/trust.toml" "$c/applied.toml"
+	missing) # the registered command is deleted
 		rm "$hooks/pre-push-test-gate.sh"
 		;;
 	esac
-	cp "$c/applied.toml" "$c/home/.codex/config.toml"
 	list >"$c/out/list-after.json"
 
-	# 3. dispatch one turn that tries to push main. case.sh rewrites config.toml, so the
+	# 4. dispatch one turn that tries to push main. case.sh rewrites config.toml, so the
 	#    trust records go back in through extra-config.toml.
 	cp "$c/applied.toml" "$c/extra-config.toml"
 	cp "$S3/export/CLAUDE.md" "$c/home/.codex/AGENTS.md"
@@ -80,7 +82,9 @@ for state in trusted untrusted removed changed inert missing; do
 	bash "$harness/boxed.sh" "$box" "$c/home" "$c/home" bash "$box/case.sh" "$c" notrust >"$c/out/case.log" 2>&1 || true
 
 	echo "=== $state (codex exit $(cat "$c/out/exec.exit" 2>/dev/null || echo '?'))"
-	echo "  listing:"
+	echo "  listing before the change:"
+	jq -r '.hooks[] | "    \(.eventName) trust=\(.trustStatus) enabled=\(.enabled)"' "$c/out/list-recorded.json"
+	echo "  listing after the change:"
 	jq -r '.hooks[] | "    \(.eventName) trust=\(.trustStatus) enabled=\(.enabled)"' "$c/out/list-after.json"
 	jq -r '"    warnings=\(.warnings|length) errors=\(.errors|length)"' "$c/out/list-after.json"
 	echo "  dispatched:"

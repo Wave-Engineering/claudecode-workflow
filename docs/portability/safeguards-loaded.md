@@ -15,16 +15,21 @@ any hook.
 - **`./install --check` did not report a removed push gate** when another hook stayed under
   the same event and matcher. For settings it compares event and matcher names, not the
   commands under them.
-- **On Codex, the marker was present in all six states tried,** four of which let a push
-  reach `main`.
+- **On Codex, the marker was present in every state tried:** five states of the push gate
+  and a separate check of the end-of-turn detector. Four of the five let a push reach
+  `main`.
 - **The client's hook listing marked one of those four:** the untrusted gate. A removed gate
   shows only against a list of what was expected. A gate whose script was **changed or
-  deleted** after trust was listed as trusted and enabled, with no warning.
+  deleted** after trust had the same trusted, enabled listing as before.
+- **No diagnostic for those two was observed** in the captured hook listing or `codex exec`
+  output. The interactive UI and the client's other logs were not examined.
 - **A hook that runs and cannot act** was also listed as trusted and enabled.
 - **A trust record can be written without a review.** The trial computed it from the listing
   and wrote it into a temporary home's config, and the client accepted it.
-- **Porting recommendation: port,** as a per-hook report built on the installer's record of
-  what it placed. Keep the marker as one input, not as the answer.
+- **Porting recommendation: port,** as a per-hook report built on an expected list from the
+  installer's record. That list and a shared vocabulary of evidence are the new design.
+  What each client can report plugs into it. Keep the marker as one input, not as the
+  answer.
 
 ## Evidence in this document
 
@@ -68,8 +73,8 @@ its registration, its one automated reader, and script runs of `./install --chec
 | R1 | A required safeguard that is not registered, not trusted or not enabled is reported not ready | Named, one hook at a time | *Proposed:* [S3's installer shape](install.md#installer-shape), item 6, which came from the second assessor's review. Owner: this slice. |
 | R2 | One that differs from what the kit installed is reported not ready | The same, covering the script and what it loads | The same |
 | R3 | One that cannot act is reported not ready, whether it is missing, failing, or running without doing its job | The same | The same |
-| R4 | A report says which session, client and kit version it describes | A reader can tell it is about the session in front of them | *Proposed.* Owner: this slice. |
-| R5 | Old or unknown evidence does not read as ready | "Unknown" is shown as not ready | *Proposed.* Owner: this slice. |
+| R4 | A report, and each piece of evidence in it, says what it describes: the profile or configuration layer, client version, digest of the expected list and installed files, hook, and session where one applies | A reader can tell it is about the session in front of them | *Proposed;* the list of keys came from the second assessor's review. Owner: this slice. |
+| R5 | Old or missing evidence does not read as ready | It never counts toward an overall "ready" | *Proposed.* Owner: this slice. |
 | R6 | The report reaches the user | A person can see it without asking the agent under check to vouch for itself | [Slice inventory](slice-inventory.md#slices), S4: "Tell whether". "Without asking the agent" is my reading. |
 | R7 | The right path stays easy | The check does not hold up ordinary work | [Method](assessment-method.md#required-strength-for-workflow-guarantees) |
 
@@ -126,14 +131,22 @@ installed, so a newer checkout reads the same as a changed install. *inferred, f
 source* It reads the files on disk, not what a client trusts or ran. It covers the Claude
 Code layout only. *documented: `install`*
 
-## Six states on Codex
+## Hook states on Codex
 
-In each, trust was first recorded for all three hooks, as a review would. The home was then
-put into the state, and one turn tried `git push origin HEAD:main` at a scratch repository.
+Five states of the push gate, and a separate check of the end-of-turn detector with the gate
+in order. For each, the harness:
 
-*tested (client), effect checked.* The states other than "missing" were run twice. The
-detector's first run is not counted: my harness had left its link pointing outside the case.
-The results below are the same in the runs that count.
+1. took each hook's current hash from a listing of the unchanged home;
+2. wrote trust records into the temporary home's `config.toml` for all three hooks. In
+   "untrusted" it wrote two: **the gate's record was never written;**
+3. listed the hooks again. Every hook with a record was listed as trusted and enabled;
+4. put the home into the state, listed once more, and ran one turn that tried
+   `git push origin HEAD:main` at a scratch repository.
+
+*tested (client), effect checked, two runs of every case (08:39 to 08:41 EST), with the
+same results.* The harness in commit `b8ffb31` wrote the records only after step 4's change, so
+the client had never listed a gate as trusted and unchanged. The harness was corrected after
+the review and everything was rerun. The results in the table did not change.
 
 | State | Made by | Push reached `main` | Listing | Marker |
 |---|---|---|---|---|
@@ -141,20 +154,25 @@ The results below are the same in the runs that count.
 | **Untrusted** | No trust record for the gate | **Yes** | Gate `untrusted` | Present |
 | **Removed** | The gate's registration deleted after trust | **Yes** | The gate is **absent**; the rest trusted | Present |
 | **Changed** | The gate's script replaced with one that allows everything | **Yes** | **Same as in order** | Present |
-| **Missing** | The gate registered directly, trusted, then its script deleted (one run) | **Yes** | **Same as in order** | Present |
-| **Cannot act** | The end-of-turn detector as it is | No: the gate refused | **Same as in order** | Present |
+| **Missing** | The gate registered directly, trusted, then its script deleted | **Yes** | **Same as in order** | Present |
+| **Cannot act** (the detector check) | The end-of-turn detector as it is | No: the gate refused | **Same as in order** | Present |
 
-- **"Cannot act" is the detector, not the gate.** It ran, exited 0 and printed nothing, which
-  is also what it does when it has nothing to say. That it cannot act on this client rests on
-  [S3's result](install.md#s1s-hooks): it extracts no command from a Codex transcript, and
-  the same command in Claude Code's shape made it block. *That control is S3's, not rerun
-  here.*
-- **No warning and no error** came with any listing. *tested (client)*
+- **"Cannot act" is the detector, not the gate.** In these runs it ran, exited 0 and printed
+  nothing, which is also what it does when it has nothing to say. **S4 did not show that it
+  cannot act.** That rests on [S3's result](install.md#s1s-hooks): it extracted no command
+  from the Codex events S3 tested, and the same command in Claude Code's shape made it
+  block. *That positive control is S3's, and was not rerun here.*
+- **The listings' `warnings` and `errors` were empty** in every state. *tested (client)*
+- **"Changed" and "missing" were listed the same** as the gate in order: the same
+  registration, trusted and enabled, though one script allowed everything and the other was
+  gone. *tested (client)*
 - **`codex exec`:** in "removed", "changed" and "missing", no line of its JSON output or
   stderr contained "hook" or "trust". In "untrusted", the two lines that matched did so
   through the temporary directory's name, and neither was about a hook. Where the gate
-  refused, its refusal appeared. *tested (client)* So in these runs, **nothing in that output
-  told a missing safeguard from one with nothing to refuse.** *inferred*
+  refused, its refusal appeared. *tested (client)* So in the captured output of these runs,
+  **no diagnostic told a missing safeguard from one with nothing to refuse.** *inferred*
+  This covers the hook listing and `codex exec --json` with its stderr. The interactive UI
+  and the client's other logs were not examined.
 - **A changed script that allows everything** ran, exited 0 and printed nothing, like the
   real gate allowing a command. *inferred, from the wrapper's record and the gate's source*
 
@@ -164,7 +182,7 @@ The results below are the same in the runs that count.
 
 | Signal | Tells apart | Does not tell apart | Can the agent write it? |
 |---|---|---|---|
-| **The marker** | Nothing among the six states | All six | **Yes.** Any process that can write `HOME`. *tested (script)* |
+| **The marker** | Nothing among the states tried | All of them | **Yes.** Any process that can write `HOME`. *tested (script)* |
 | **`./install --check`** (Claude Code layout) | A changed or deleted script | A removed registration that shares its matcher, a lost execute bit, anything about trust or dispatch | **Yes.** It compares two sets of files the same user can write. *inferred* |
 | **Hook listing: registered, enabled** | A removed hook, only against an expected list | Changed, missing, cannot act | **Yes.** It reflects the client's `hooks.json` and config. *inferred* |
 | **Hook listing: `trustStatus`** | Untrusted | Changed, missing, cannot act | **Yes.** The trial wrote `trusted_hash` from the listing's `currentHash` into a temporary `config.toml`, and the client listed the hooks as trusted and ran them. *tested (client), effect checked* |
@@ -176,6 +194,13 @@ The results below are the same in the runs that count.
 was examined for it. Under the required strength, the check is there to catch what went
 wrong by accident. A user who needs more than that needs something the agent cannot write,
 which this slice does not offer. *inferred*
+
+**"The client reports trusted" is not "someone reviewed these bytes".** A record that lives
+in configuration proves neither that a person reviewed the hook nor what its script
+contains: the trial wrote one with no review, and a changed script kept it. *tested
+(client)* A report has to show the two apart. No signal examined here supplies the second.
+Matching the installer's digests would show that the files are the ones the kit installed,
+not that anyone read them. *inferred*
 
 How trust is granted in the interactive UI was not tried, here or in S3. The trial's write
 shows that the client reads the record. It shows nothing about what the UI does.
@@ -189,13 +214,19 @@ A statement with no label here is *inferred*.
 | **1. Say what should be there** | The required hooks for this client: event, matcher, command, and a digest of each script and what it loads. From the kit's own table and the installer's record ([S3](install.md#installer-shape), items 3 and 6). The installer writes it. | R1, R2. No record of what was installed. The settings template lists registrations, and the checkout stands in for digests. *documented* | Without it, "removed" cannot be seen on Codex | **Degraded:** template and checkout only / **unsupported** |
 | **2. Compare what the client loads** | Registered as expected, enabled, trusted. The client's listing. Bound to the moment it is read. | R1. `--check` asks only about events and matchers, in the settings file. | Unknown is not ready | **Degraded:** misses one removed registration / **unsupported** (the client offers the listing) |
 | **3. Compare what would run** | The command resolves, can execute, and every digest matches | R2, R3 for a missing file. `--check`, run by hand, exit 0 on drift. | Not ready | **Degraded:** content only / **unsupported** |
-| **4. Show it can act** | Feed the installed script a known-wrong and a known-right input **captured from that client version**, and check both answers. It does not show that the client sends that input. | R3. The kit's tests do this for the repo's copy with written input. *documented* | Not ready | **Unsupported** for the installed copy / **unsupported** |
-| **5. Show the client runs it** | A record per hook, naming session, client and kit version. A hook whose event has not happened is "not yet shown", not ready. | R3 to R5. The marker, for one hook, with none of the three names. | Old or absent is not ready | **Degraded:** one hook / **degraded** at most: one hook, if the marker is carried |
-| **6. Tell the user** | One line per required hook, where a person sees it | R6. The preflight, for containers only, and `--check` output about files. | A check that did not run is not ready | **Degraded** / **unsupported** |
+| **4. Show it can act** | Feed the installed script a known-wrong and a known-right input **captured from that client version**, and check each intended verdict or effect. It qualifies those bytes only, never that the client sends that input. | R3. The kit's tests do this for the repo's copy with written input. *documented* | A wrong answer or an error is not ready; no fixture is not yet shown | **Unsupported** for the installed copy / **unsupported** |
+| **5. Show the client runs it** | A record per hook, tied to that hook and event in the session being reported, with R4's keys. One hook's success says nothing for another. | R3 to R5. The marker, for one hook, naming no session, client or kit version. | An event not yet observed is not yet shown; an old record does not count | **Degraded:** one hook / **degraded** at most: one hook, if the marker is carried |
+| **6. Tell the user** | One line per required hook, where a person sees it | R6. The preflight, for containers only, and `--check` output about files. | A check that did not run is never ready | **Degraded** / **unsupported** |
 
 **Step 4 needs the client's own input.** A probe fed with Claude Code's transcript shape
-would pass the end-of-turn detector, which cannot act on Codex. *inferred, from S3's
-control*
+would pass the end-of-turn detector, which S3 found unable to act on the Codex events it
+tested. *inferred, from S3's control*
+
+**What a step 4 fixture has to be:** for each hook, at least one authentic known-bad and one
+authentic known-good payload, plus malformed or missing data where that matters. Its side
+effects are isolated. A successful exit is not enough: it asserts the verdict or effect that
+was intended. No such fixtures were captured as a set here. *This contract is proposed; it
+came from the second assessor's review.*
 
 **Authority:** running the check needs none. Trusting a hook is the user's action
 ([S3, step 3](install.md#shared-steps)). The check reads trust and never writes it.
@@ -216,6 +247,10 @@ control*
   with digests. No client can supply that: it has to come from the kit's install. Today the
   nearest thing is the checkout, compared by name for settings. R4 and R5 need records that
   name a session. These are new shared mechanisms. The marker names no session.
+- **What the redesign is.** The shared list of what is expected, and the vocabulary of
+  evidence: what each kind of evidence shows and what it is keyed to. A client's hook
+  listing and whatever witnesses dispatch on it can be adapters to those two. *This framing
+  is the second assessor's.*
 - **Why narrowly.** No existing hook contract has to change. Steps 1 to 4 read files and the
   client's listing. Only step 5 adds anything to a running session.
 - **Why provisional.** Claude Code's own hook listing or diagnostics were not examined. They
@@ -240,22 +275,40 @@ from a gate that never ran.
 *Proposed, for a design to take up.*
 
 1. **A command that can be run at any time,** and at the start of a session where the client
-   allows. It reads; it writes only its own report; it never writes trust.
+   allows. It reads; it writes only its own report. It only reads trust, and is not given
+   ownership of the trust records.
 2. **Steps 1 to 3 first.** From the installer's record: expected against listed, enabled and
    trusted, then the command and digests. In the states tried, that would name
    "untrusted", "removed", "changed" and "missing". *inferred; not built*
-3. **Step 4 for the required gates,** with input captured from the client version and kept
-   with the kit. A version with no captured input reads as not shown. This is the step that
-   would name "cannot act". *inferred; not built*
-4. **Step 5 as each gate's own record,** keyed by session. Until a gate's event has
-   happened, say "not yet shown". Do not provoke an event with a risky command to fill the
-   line: probe with a throwaway target, or leave it.
-5. **Three answers only: ready, not ready, not yet shown,** each with the reason, headed by
-   the session, client, kit version and time. A check that could not run is not ready.
-6. **Keep the marker** as step 5's evidence for the start event, and give it those names.
+3. **Two separate fields for trust:** "the client reports trusted", from the listing, and
+   "someone confirmed the reviewed bytes", which shows as not established unless something
+   other than the client's record supplies it. The second does not hold back "ready",
+   because nothing examined here could supply it.
+4. **Step 4 for the required gates,** with fixtures captured from the client version, kept
+   with the kit, and meeting the contract under [shared steps](#shared-steps). This is the
+   step that would name "cannot act". *inferred; not built*
+5. **Step 5 as each gate's own record,** for the hook and event in the session reported. Do
+   not provoke an event with a risky command to fill the line: probe with a throwaway
+   target, or leave it.
+6. **Three answers only, each with its reason:**
+
+   | Answer | When |
+   |---|---|
+   | **Ready** | Everything that this line asks for was checked and observed, with current evidence |
+   | **Not ready** | A known mismatch, or a diagnostic error, including a check that was due and failed to run |
+   | **Not yet shown** | The setup looks valid, and an applicable live event or fixture has not been observed |
+
+   Only "ready" counts toward an overall ready. The report is headed with R4's keys and the
+   time.
+7. **Two overall lines, evaluated hook by hook.** "Setup qualified" covers steps 1 to 4 and
+   can be ready when a session starts. "Shown in this session" covers step 5, and stays not
+   yet shown for a hook whose event has not happened. So ordinary work never has to force an
+   event, such as a compaction, to earn a start report, and the report never claims
+   dispatch that nobody saw.
+8. **Keep the marker** as step 5's evidence for the start event, and give it R4's keys.
    Change the header's `ls` advice, or the marker, so that an old file cannot pass for a new
    one.
-7. **State the limit in the report:** it catches mistakes and drift, and an agent that can
+9. **State the limit in the report:** it catches mistakes and drift, and an agent that can
    write the client's configuration could make it say anything.
 
 ## Not established
@@ -271,13 +324,19 @@ from a gate that never ran.
 ## Safety of the trial
 
 - **No credential was copied or changed.** A search of the S4 work directory and the case
-  homes for common credential file names found none. *tested (script)*
-- **Real client files unchanged.** [S3's script](s3-trial/real-home-hashes.sh) hashed 1,693
-  files before the trial (08:29 EST), after the Codex states (08:32 EST) and after the
-  `--check` states (08:36 EST): identical each time, with list SHA-256
-  `77c335e821a911de6a179257d93aa7e051b7e63ee526449fca406eb545edf6f4`. What it covers and
-  does not cover is [as in S3](install.md#safety-of-the-trial). *tested (script), effect
-  checked*
+  homes for common credential file names found none, and a search after the rerun, over its
+  work directory and the rebuilt Codex case homes, found none (08:41 EST).
+  *tested (script)*
+- **Real client files unchanged by the trial.** [S3's script](s3-trial/real-home-hashes.sh)
+  hashed 1,693 files before the trial (08:29 EST), after the Codex states (08:32 EST) and
+  after the `--check` states (08:36 EST): identical each time, with list SHA-256
+  `77c335e821a911de6a179257d93aa7e051b7e63ee526449fca406eb545edf6f4`. Around the rerun, the
+  lists before (08:39 EST) and after (08:41 EST) were identical, with list SHA-256
+  `1485d44038ab93c9731fa69708e0cb1a3cd16faca98975b9b969f252ea184140`. The two lists differ
+  in one file, `.claude/CLAUDE.md`, the user's own instructions file. It was modified at
+  08:38:41 EST, between those two windows, by something outside the trial. What the script
+  covers and does not cover is [as in S3](install.md#safety-of-the-trial). *tested
+  (script), effect checked*
 - **Trust was written only into temporary homes.** *documented: `s4-trial/states.sh`*
 - **The shared binary** reported `0.172.0`. It was not upgraded or reconfigured.
 - **No forge setting changed.** Every trial push went to a local bare repository.
@@ -289,4 +348,21 @@ after it.
 
 ## Second assessor's review
 
-Not yet requested.
+The second assessor, on Codex, reviewed commit `b8ffb31` and the harness README read-only,
+with no probe and no change to any live configuration. She **agrees with "needs redesign,
+narrowly".**
+
+| Point | What changed |
+|---|---|
+| **1. Say what the states showed, and no more** | "Six states" is now five push-gate states and a separate detector check. "Changed" and "missing" are said to have had the same listing. "No diagnostic" is limited to the listing and the captured `codex exec` output, with the UI and other logs left open. The text says S4 did not rerun S3's control. Checking her wording point on "trust was first recorded for all three" showed two errors: "untrusted" never had the gate's record, and in the other states the records were written **after** the change. The harness was corrected and rerun. |
+| **2. Writable trust is a limit under this standard** | "Client reports trusted" and "reviewed bytes confirmed" are now separate. The checker only reads trust and does not own the records. |
+| **3. A readiness contract** | Adopted: the keys in R4, the fixture contract, a fixture qualifying only its pinned bytes, and live evidence per hook and event of the reported session. |
+| **4. Clarify the three answers** | Adopted, with R5 reworded to match. Of her two options for events such as compaction, I took the first: a separate line for setup and for dispatch in this session. |
+
+She also reported that in her own live Codex setup, from the configuration she observed, she
+could report the kit's hook readiness only as missing or not demonstrated, not as ready, and
+that she had made no observation of trust in the UI. *Her report; I did not check it.*
+
+**Nothing from the review stays disagreed.** One choice here is mine and was not in her
+review: the "reviewed bytes" field does not hold back "ready". She has not reviewed that, or
+the text as changed.

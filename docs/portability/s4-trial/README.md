@@ -6,7 +6,7 @@ record of what was run. The kit does not install or test them.
 | Script | What it does | How it was run |
 |---|---|---|
 | `marker-test.sh` | What the `kit-hooks-alive` marker does and does not show, each case in a throwaway `HOME` | `marker-test.sh <repo> <work dir>`, at `dbefe3e` |
-| `states.sh` | The six hook states on Codex: records trust in a throwaway client config, changes the state, reads the hook listing, then dispatches one push with no trust bypass | `states.sh <S3 work dir> <repo>` |
+| `states.sh` | Five push-gate states and the detector check on Codex: records trust in a throwaway client config, reads the hook listing, changes the state, reads it again, then dispatches one push with no trust bypass | `states.sh <S3 work dir> <repo>` |
 | `install-check.sh` | What `./install --check` reports for five states of the push gate | `install-check.sh <repo> <work dir>`; it exports `9ef637b` itself |
 
 Both work directories must be under `/tmp`. Run `states.sh` from a copy under `/tmp` too.
@@ -29,6 +29,8 @@ afterwards.
   of the client's protocol schema.
 - Reading the matched lines of `codex exec` output. `states.sh` prints only their count.
 - The first run of `states.sh`, before it re-pointed the links under `.local/bin`.
+- The version of `states.sh` that wrote trust records after the state change. It is in the
+  history at `b8ffb31`.
 - The search for credential file names.
 
 Case output is not kept: it holds machine paths and session ids.
