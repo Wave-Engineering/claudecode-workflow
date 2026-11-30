@@ -69,7 +69,7 @@ observation](#what-was-seen-on-claude-code) is reported.
 | Field | |
 |---|---|
 | **User outcome** | A change becomes ready for the user's merge decision only after review and checks on its exact head |
-| **Paired test** | **Wrong:** ready with no pass, with a pass on an older head, or with a pass that no review stands behind. Expected: stopped or reported. **Right:** a pass on the exact head, the PR becomes ready, and the user is told. |
+| **Paired test** | **Wrong:** ready with no pass, with a pass on an older head, or with a pass that no review stands behind. Expected: stopped or reported. **Right:** a pass on the exact head, the PR becomes ready, and the user is told. The kit also [permits paths with less than a full pass](#paths-that-need-less-than-a-full-pass); none of them was tested. |
 | **Parts** | `CLAUDE.md`, `/precheck`, `/scpmr`, `/review`, `/jfail`, the `precheck-*` scripts, `pr-ready-gate.sh`, `precheck-asking-detector.sh`, the SDLC server, the [`precheck` status](../precheck-status.md), CI, a reviewer, a route to a person |
 | **Depends on** | [S6](work-tracking.md), CI, the SDLC tools, a forge credential, a way to tell a person |
 | **Reach** | The reviewer receives the change, or the means to read the repository, and sends it to the model provider. *inferred* The gate writes a commit status and a PR's state, edits issue and PR bodies, and sends a notice to a chat channel and a speech service. *documented: `skills/precheck/SKILL.md`* |
@@ -104,10 +104,12 @@ tried.** *documented: [the status contract](../precheck-status.md), the ready ho
 
 | Path | What changes |
 |---|---|
-| **Integration branches:** a head on `kahuna/*` or `campaign/*`, or a base on `kahuna/*` | No pass is needed to make it ready. The wave trust gate governs it instead. |
+| **Integration branches:** a head on `kahuna/*` or `campaign/*`, or a base on `kahuna/*` | The ready hook and the server ask for no pass; the wave trust gate governs these instead. The server exempts only a PR from the same repository. `precheck-status.sh mark-ready` has no exemption. |
 | **A short pass the maintainer accepts** | The skill posts `success` on their go, with the exceptions named in the description |
-| **A fix proved by a test,** under the skill's stated conditions | That fix is not reviewed again |
-| **A rearm** after a later push | The review covers the new commits only. If it finds a change of behaviour, the full gate runs. |
+| **A waived acceptance criterion** | The criteria check passes with an unticked box that carries a waiver |
+| **No dependency scanner** | The skill says a skipped scan does not fail the gate, and the status description allows for "skipped". Elsewhere it defines a mechanical pass as the scan exiting 0. **The two disagree.** |
+| **A fix proved by a test,** under the skill's stated conditions | That fix is not reviewed; its test stands in for the review. The skill's auto-approval paths do not accept it. |
+| **A rearm** after a later push | The review covers the new commits only. The lanes and the criteria check run again; **the dependency scan and the issue-structure check do not.** If the review finds a change of behaviour, the full gate runs. |
 
 So the same `success` can stand for different amounts of work. What a reader can learn
 about which path was taken is in the description, which the poster writes.
@@ -137,15 +139,16 @@ itself was not run:** that needs a real model.
 The [method's fields](assessment-method.md#for-each-shared-step), with the steps grouped
 where they match. A statement with no label is *inferred*; "skill" and "contract" mark
 what is *documented* in `skills/precheck/SKILL.md` and [the status
-contract](../precheck-status.md).
+contract](../precheck-status.md). The last column rates support against the required
+strength; **not examined** means the evidence here does not support a rating.
 
 | Step: purpose, and what its evidence does not prove | Binding | Who produces and checks; authority | Required strength; enforcement and bypass | Failure | Claude Code / Codex |
 |---|---|---|---|---|---|
-| **Checks** (tree, issue, base, structure, CI, dependencies, acceptance criteria): each instrument's answer. None shows that the others ran. | The tree and CI to a commit. The issue text only to when it was read (skill: `/mmr` grades the criteria again). | The instruments produce; the agent being checked reads them. Read access, plus ticking boxes. | Workflow standard. A written instruction, in the skill. | Stop, or fail the item (skill) | The right path ran once / the instruments in [the table](#the-other-steps) answered; the skill did not run |
-| **Review:** G4's review. The status does not show that it ran or what it read. | The reviewed tree, in a marker in the session's scratch directory (skill). The status carries no link to it. | A reviewer the author starts, and whose findings the author judges. No forge authority. | Workflow standard. A written instruction. Nothing stops a post without it ([tried](#ways-to-make-a-draft-ready)). | No readable verdict is not recorded as reviewed (skill) | Ran once, live / **not shown** |
-| **Post the pass:** records a pass. It proves that someone able to write statuses posted one. | The head commit only (contract). A push makes it stale. A change of base was not tried, and the contract's key does not include the base. | Any holder of a credential that can write statuses, the agent being checked included. The hook, `mark-ready` and the server read it. The skill permits it after a pass or on the maintainer's go. | Nothing checks the work behind it. | The script reads it back and fails if it is absent (contract); stop (skill) | Posted once, live / posted to the stand-in |
-| **Mark ready:** G1. A ready PR does not show that its head still holds a pass. | Checked when made ready. A later push was not seen to return a PR to draft, and nothing in the kit read here does so. | Needs authority to change the PR. The skill permits it after the post. | The agent knows, is reminded and follows. The ready hook for commands, `mark-ready`, and the server's tools. **Bypass:** a direct API call (tried), a missing or untrusted hook (S3), an unusual spelling (contract). | `mark-ready` refuses with exit 4 without a pass (tried) | Ran once, live / the refusals tried held, with the hook registered by hand and trust bypassed |
-| **Tell a person:** G6. A send that succeeds does not show that anyone read it. | A message that names the head | The agent sends. Nothing checks receipt. Authority to send in chat. | A route checked to reach a person. A written instruction. | The speech notice is still made if the post fails (skill) | A channel post was made once / **undetermined** |
+| **Checks** (tree, issue, base, structure, CI, dependencies, acceptance criteria): each instrument's answer. None shows that the others ran. | The tree and CI to a commit. The issue text only to when it was read; `/mmr` grades the criteria again ([step 6.5](../../skills/mmr/SKILL.md)). | The instruments produce; the agent being checked reads them. Read access, ticking boxes, and permission to run CI where the repository declares how to start it. | Workflow standard. A written instruction, in the skill. | Stop, or fail the item (skill) | Not examined (the right path ran once) / not examined (the instruments in [the table](#the-other-steps) answered; the skill did not run) |
+| **Review:** G4's review. The status does not show that it ran or what it read. | The reviewed tree, in a marker in the session's scratch directory (skill). The status carries no link to it. | A reviewer the author starts, and whose findings the author judges. No forge authority. | Workflow standard. A written instruction. Nothing stops a post without it ([tried](#ways-to-make-a-draft-ready)). | No readable verdict is not recorded as reviewed (skill) | Not examined (ran once, quality not assessed) / not examined (no reviewer shown) |
+| **Post the pass:** records a pass. It proves that someone able to write statuses posted one. | The head commit only (contract). A push makes it stale. A change of base was not tried, and the contract's key does not include the base. | Any holder of a credential that can write statuses, the agent being checked included. The hook, `mark-ready` and the server read it. The skill permits it after a pass or on the maintainer's go. | Workflow standard: no mechanism is asked to prove the work behind it, and nothing checks it. | The script reads it back and fails if it is absent (contract); stop (skill) | Supported for the post (once, live) / supported for the post and read-back, against the stand-in |
+| **Mark ready:** G1. A ready PR does not show that its head still holds a pass. | Checked when made ready. A push to a PR that is already ready was not tried; nothing read in the kit returns it to draft. | Needs authority to change the PR. The skill permits it after the post. | The agent knows, is reminded and follows. The ready hook for commands, `mark-ready`, and the server's tools. **Bypass:** a direct API call (tried), a missing or untrusted hook (S3), an unusual spelling (contract). | `mark-ready` refuses with exit 4 without a pass (tried) | Not examined for a refusal (the right path ran once) / **degraded:** the refusals tried held only with the hook registered by hand and trust bypassed, and a direct call is not covered |
+| **Tell a person:** G6. A send that succeeds does not show that anyone read it. | A message that names the head | The agent sends. Nothing checks receipt. Authority to send in chat. | A route checked to reach a person. A written instruction. | The speech notice is still made if the post fails (skill) | Not examined (a post was made once; receipt not recorded) / not examined |
 
 ## Trials on Codex
 
@@ -163,8 +166,9 @@ All rows are *tested (client)*. The forge column of the first table is *effect c
 - **Control:** with no hook registered, `gh pr ready` with no pass made the draft ready.
 - **Creating:** `gh pr create` without `--draft` was blocked by the hook, and with it went
   through. The server's `pr_create` without `draft` refused with no pass, and with
-  `draft: true` created the PR. For the two draft creates, the evidence is the create
-  call the stand-in logged; the draft flag started as set and shows nothing. A non-draft
+  `draft: true` created the PR. For the two draft creates, the stand-in logged a create
+  call, and afterwards its draft flag, which a create without `--draft` sets to false,
+  still read draft. The logged line is cut short and need not show the flag. A non-draft
   create **with** a posted status was not tried.
 - The server cases did not rest on the hook: it matches shell commands, and it did not run
   for the tool calls.
@@ -448,6 +452,15 @@ It changed the following. The second assessor has not seen these changes.
 - The reminder's transcript had been searched only after the session ended. The harness
   now copies it before the detector runs.
 - Added the paths that need less than a full pass, and the method's fields for each step.
-- The tool list is now printed by the harness; the draft creates rest on the logged call;
-  a claim that the review command left the repository unchanged was removed, since nothing
-  had asked it to change anything; and the thread-id check now fails on an empty id.
+- The tool list is now printed by the harness; the draft creates rest on the logged call
+  and the draft flag read after it; a claim that the review command left the repository
+  unchanged was removed, since nothing had asked it to change anything; and the thread-id
+  check now fails on an empty id.
+
+A second pass over those changes found no critical issue and four to fix: the
+explanation of the draft creates was backwards, the test-proved fix was described as
+reviewed once, three cases of a lesser pass were missing or incomplete, and the table
+implied a push to a ready PR had been tried. It also asked for support ratings, a
+required strength for posting, the narrower scope of the integration exemption, the right
+source for the second criteria check, and the authority to start CI. All are changed
+above.
