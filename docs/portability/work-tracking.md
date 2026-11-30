@@ -134,11 +134,15 @@ All rows are *tested (client)*. The branch and forge columns are *effect checked
 | The same, `required = true` | Exit 1, no model request, and the error names the server |
 | A normal start, `required = true` | All 81 offered |
 
-**The script for these rows was committed broken** from `24dd01e` through `f85bcd1`: an edit
-made after the run, to add a lint comment, dropped a space, so the delay wrapper could not
-start the server. The first results came from the script as it was before that edit, which
-no commit holds. The corrected script, with the control row added, was rerun, and the other
-rows came out as first reported.
+**Where the rows come from.** The first row is from an early run of `server-env.sh` without
+`required = true`. That form of the script is [not
+preserved](s6-trial/README.md#what-is-not-preserved); the kept one sets it, and offered the
+same tools. The second is from a creation run, also not preserved. The control row and the
+five below it are from `server-startup.sh`, which **was committed broken** from `24dd01e`
+through `f85bcd1`: an edit made after the run, to add a lint comment, dropped a space, so
+the delay wrapper could not start the server. The first results came from the script as it
+was before that edit, which no commit holds. The corrected script, with the control row
+added, was rerun, and those five rows came out as first reported.
 
 **What reaches the server.** The client's own environment held `GH_TOKEN` and
 `SQUAWK_URL`; the server's did not. It had `HOME`, `LANG`, `PATH` and `TERM`, plus the
