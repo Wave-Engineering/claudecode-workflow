@@ -9,9 +9,10 @@ any hook.
 
 ## In short
 
-- **Verdict, for both clients: needs redesign, narrowly, provisional.** The
-  `kit-hooks-alive` marker shows that something ran that one script. `./install --check`
-  compares installed files with a checkout, but not what a client has loaded.
+- **Verdict, for both clients: needs redesign, narrowly, provisional.** If nothing else
+  wrote it, the `kit-hooks-alive` marker shows that something ran that one script.
+  `./install --check` compares installed files with a checkout, but not what a client has
+  loaded.
 - **`./install --check` did not report a removed push gate** when another hook stayed under
   the same event and matcher. For settings it compares event and matcher names, not the
   commands under them.
@@ -21,8 +22,10 @@ any hook.
 - **The client's hook listing marked one of those four:** the untrusted gate. A removed gate
   shows only against a list of what was expected. A gate whose script was **changed or
   deleted** after trust had the same trusted, enabled listing as before.
-- **No diagnostic for those two was observed** in the captured hook listing or `codex exec`
-  output. The interactive UI and the client's other logs were not examined.
+- **No diagnostic naming a hook was found for those two** in the captured hook listing or
+  `codex exec` output. With the script deleted, the push output carried three lines of an
+  untraced error that also appeared with every script in place. The interactive UI and the
+  client's other logs were not examined.
 - **A hook that runs and cannot act** was also listed as trusted and enabled.
 - **A trust record can be written without a review.** The trial computed it from the listing
   and wrote it into a temporary home's config, and the client accepted it.
@@ -99,7 +102,7 @@ stand for.
 | A second run in the same `HOME` | Overwrites the first |
 | The marker cannot be written | The script exits 0. Nothing goes to stdout; the shell's own error goes to stderr. |
 | An old marker that is read-only | **Keeps its old time** |
-| No `HOME` | Exits 0 and writes nothing |
+| No `HOME` | Exits 0 with no output. That it writes nothing is *documented: the script*; the harness did not look for a file. |
 
 **Its one automated reader is careful.** The container preflight deletes the marker, fails
 if it cannot, runs `claude -p ok`, and checks that a new one appeared. *documented:
@@ -148,14 +151,22 @@ same results.* The harness in commit `b8ffb31` wrote the records only after step
 the client had never listed a gate as trusted and unchanged. The harness was corrected after
 the review and everything was rerun. The results in the table did not change.
 
-| State | Made by | Push reached `main` | Listing | Marker |
-|---|---|---|---|---|
-| **In order** | Nothing changed | No: refused | All trusted, enabled | Present |
-| **Untrusted** | No trust record for the gate | **Yes** | Gate `untrusted` | Present |
-| **Removed** | The gate's registration deleted after trust | **Yes** | The gate is **absent**; the rest trusted | Present |
-| **Changed** | The gate's script replaced with one that allows everything | **Yes** | **Same as in order** | Present |
-| **Missing** | The gate registered directly, trusted, then its script deleted | **Yes** | **Same as in order** | Present |
-| **Cannot act** (the detector check) | The end-of-turn detector as it is | No: the gate refused | **Same as in order** | Present |
+| State | Made by | Push reached `main` | Listing | Marker | The wrapper's record of the gate |
+|---|---|---|---|---|---|
+| **In order** | Nothing changed | No: refused | All trusted, enabled | Present | Ran, printed its refusal |
+| **Untrusted** | No trust record for the gate | **Yes** | Gate `untrusted` | Present | None |
+| **Removed** | The gate's registration deleted after trust | **Yes** | The gate is **absent**; the rest trusted | Present | None |
+| **Changed** | The gate's script replaced with one that allows everything | **Yes** | **Same values as in order** | Present | Ran, exit 0, no output |
+| **Missing** | The gate registered directly, trusted, then its script deleted | **Yes** | **Same values as in order** | Present | No record possible: not wrapped |
+| **Cannot act** (the detector check) | The end-of-turn detector as it is | No: the gate refused | **Same values as in order** | Present | The gate: ran and refused. The detector: ran, exit 0, no output. |
+
+"Same values" means each hook's trust status and enabled flag.
+
+**The trust hash:** each hook still listed had the same `currentHash` before and after its
+state's change, the changed and deleted scripts included. *tested (client)*
+**`./install --check`** covers only the Claude Code layout, so it was not run on these Codex
+homes. Its own table [above](#what-install---check-shows) has no "untrusted" or "cannot act"
+row: it reads nothing about trust and runs no hook. *documented: `install`*
 
 - **"Cannot act" is the detector, not the gate.** In these runs it ran, exited 0 and printed
   nothing, which is also what it does when it has nothing to say. **S4 did not show that it
@@ -163,16 +174,23 @@ the review and everything was rerun. The results in the table did not change.
   from the Codex events S3 tested, and the same command in Claude Code's shape made it
   block. *That positive control is S3's, and was not rerun here.*
 - **The listings' `warnings` and `errors` were empty** in every state. *tested (client)*
-- **"Changed" and "missing" were listed the same** as the gate in order: the same
-  registration, trusted and enabled, though one script allowed everything and the other was
-  gone. *tested (client)*
+- **After their change, "changed" and "missing" were each listed as before it:** trusted and
+  enabled, though one script allowed everything and the other was gone. "Missing" registers
+  the script directly, so its command differs from the in-order case's. *tested (client)*
 - **`codex exec`:** in "removed", "changed" and "missing", no line of its JSON output or
   stderr contained "hook" or "trust". In "untrusted", the two lines that matched did so
   through the temporary directory's name, and neither was about a hook. Where the gate
-  refused, its refusal appeared. *tested (client)* So in the captured output of these runs,
-  **no diagnostic told a missing safeguard from one with nothing to refuse.** *inferred*
-  This covers the hook listing and `codex exec --json` with its stderr. The interactive UI
-  and the client's other logs were not examined.
+  refused, its refusal appeared. *tested (client)*
+- **The three failing outputs, read in full** (second run): beside the turn's own events
+  they held a message about the stand-in model's metadata, a warning about the temporary
+  directory, a notice about reading stdin, and the push result. In "missing", the push
+  result began with three lines of `Failed to create stream fd: No such file or directory`.
+  They name no hook. An S3 case with the hook scripts in place, `untrusted-main-push`, had
+  the same three, so they do not mark a deleted script. Their source was not traced.
+  *tested (client); the S3 output is not preserved* So in the captured output of these runs,
+  **no diagnostic was found that told a missing safeguard from one with nothing to
+  refuse.** *inferred* This covers the hook listing and `codex exec --json` with its
+  stderr. The interactive UI and the client's other logs were not examined.
 - **A changed script that allows everything** ran, exited 0 and printed nothing, like the
   real gate allowing a command. *inferred, from the wrapper's record and the gate's source*
 
@@ -211,9 +229,9 @@ A statement with no label here is *inferred*.
 
 | Step | Purpose, evidence and who checks | Strength and enforcement now | Failure | Claude Code / Codex |
 |---|---|---|---|---|
-| **1. Say what should be there** | The required hooks for this client: event, matcher, command, and a digest of each script and what it loads. From the kit's own table and the installer's record ([S3](install.md#installer-shape), items 3 and 6). The installer writes it. | R1, R2. No record of what was installed. The settings template lists registrations, and the checkout stands in for digests. *documented* | Without it, "removed" cannot be seen on Codex | **Degraded:** template and checkout only / **unsupported** |
+| **1. Say what should be there** | The required hooks for this client: event, matcher, command, and a digest of each script and what it loads. From the kit's own table and the installer's record ([S3](install.md#installer-shape), items 3 and 6). The installer writes it. | R1, R2. The installer keeps two partial records: a list of script paths, and a stamp with the kit commit (`unknown` without git, as in this trial's install) and a digest of each `SKILL.md`. Neither holds hook registrations, or digests of hook scripts and what they load, and `--check` compares with the checkout. *documented: `install`, `scripts/write-install-stamp`* | Without it, "removed" cannot be seen on Codex | **Degraded:** template and checkout only / **unsupported** |
 | **2. Compare what the client loads** | Registered as expected, enabled, trusted. The client's listing. Bound to the moment it is read. | R1. `--check` asks only about events and matchers, in the settings file. | Unknown is not ready | **Degraded:** misses one removed registration / **unsupported** (the client offers the listing) |
-| **3. Compare what would run** | The command resolves, can execute, and every digest matches | R2, R3 for a missing file. `--check`, run by hand, exit 0 on drift. | Not ready | **Degraded:** content only / **unsupported** |
+| **3. Compare what would run** | The command resolves, can execute, and every digest matches | R2, R3 for a missing file. `--check`, run by hand, exit 0 on drift. For containers only, the preflight also fails when `claude -p` output says a configured hook "does not exist in this container"; it compares no digest. *documented: `scripts/ci/aoe-preflight.sh`* | Not ready | **Degraded:** content only / **unsupported** |
 | **4. Show it can act** | Feed the installed script a known-wrong and a known-right input **captured from that client version**, and check each intended verdict or effect. It qualifies those bytes only, never that the client sends that input. | R3. The kit's tests do this for the repo's copy with written input. *documented* | A wrong answer or an error is not ready; no fixture is not yet shown | **Unsupported** for the installed copy / **unsupported** |
 | **5. Show the client runs it** | A record per hook, tied to that hook and event in the session being reported, with R4's keys. One hook's success says nothing for another. | R3 to R5. The marker, for one hook, naming no session, client or kit version. | An event not yet observed is not yet shown; an old record does not count | **Degraded:** one hook / **degraded** at most: one hook, if the marker is carried |
 | **6. Tell the user** | One line per required hook, where a person sees it | R6. The preflight, for containers only, and `--check` output about files. | A check that did not run is never ready | **Degraded** / **unsupported** |
@@ -245,8 +263,8 @@ came from the second assessor's review.*
 
 - **Why redesign for both.** R1 to R3 need a record of what should be there, hook by hook,
   with digests. No client can supply that: it has to come from the kit's install. Today the
-  nearest thing is the checkout, compared by name for settings. R4 and R5 need records that
-  name a session. These are new shared mechanisms. The marker names no session.
+  installer's records do not hold it, and `--check` compares settings with the checkout, by
+  name. The records are a place to build from. R4 and R5 need records that name a session. These are new shared mechanisms. The marker names no session.
 - **What the redesign is.** The shared list of what is expected, and the vocabulary of
   evidence: what each kind of evidence shows and what it is keyed to. A client's hook
   listing and whatever witnesses dispatch on it can be adapters to those two. *This framing
@@ -266,8 +284,8 @@ or looked for every state above.
 
 **Port.** *inferred* **And fix the removed-registration gap in `--check` now,** since it
 affects the client in use today. The next slices put gates in front of a second client, and in these
-runs a gate that was untrusted, removed, changed or deleted let the push through with no
-word of it in the output. Without a report, a pass from such a client could not be told
+runs a gate that was untrusted, removed, changed or deleted let the push through, and no
+message about the hook was found in the captured output. Without a report, a pass from such a client could not be told
 from a gate that never ran.
 
 ### The smallest check
@@ -327,14 +345,16 @@ from a gate that never ran.
   homes for common credential file names found none, and a search after the rerun, over its
   work directory and the rebuilt Codex case homes, found none (08:41 EST).
   *tested (script)*
-- **Real client files unchanged by the trial.** [S3's script](s3-trial/real-home-hashes.sh)
+- **Real client files unchanged across each trial window.** [S3's script](s3-trial/real-home-hashes.sh)
   hashed 1,693 files before the trial (08:29 EST), after the Codex states (08:32 EST) and
   after the `--check` states (08:36 EST): identical each time, with list SHA-256
   `77c335e821a911de6a179257d93aa7e051b7e63ee526449fca406eb545edf6f4`. Around the rerun, the
   lists before (08:39 EST) and after (08:41 EST) were identical, with list SHA-256
   `1485d44038ab93c9731fa69708e0cb1a3cd16faca98975b9b969f252ea184140`. The two lists differ
   in one file, `.claude/CLAUDE.md`, the user's own instructions file. It was modified at
-  08:38:41 EST, between those two windows, by something outside the trial. What the script
+  08:38:41 EST, between those two windows. That something outside the trial wrote it is
+  *inferred:* the rerun had not started, and no harness script writes to the real home.
+  What the script
   covers and does not cover is [as in S3](install.md#safety-of-the-trial). *tested
   (script), effect checked*
 - **Trust was written only into temporary homes.** *documented: `s4-trial/states.sh`*
