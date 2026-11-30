@@ -116,8 +116,8 @@ runs.* The [harness notes](s2-trial/README.md#what-is-not-preserved) say what th
 runs covered.
 
 Every hook notes when it starts. It started in every case that expected it to, including
-all the cases below where the token got through. In the five cases that turn Git's hooks
-off, none started. *tested (client), two runs.* A start does not show that a scan ran: the
+every other case below where the token got through. In the five cases that turn Git's hooks
+off, none started, as expected. *tested (client), two runs.* A start does not show that a scan ran: the
 kit's two hooks start on every shell command.
 
 ### The kit's two hooks, on Codex
@@ -148,6 +148,12 @@ kit's two hooks start on every shell command.
   *inferred* to happen on Claude Code too.
 - The filename gate acts only when **a line** of the command begins with `git add` or
   `git stage`. *documented:* `pre-stage-secrets-gate.sh`; one case of each kind above.
+- **A matching line is not enough.** The gate drops everything from the first `&&`, `||`,
+  `;` or `|` in the whole command, later lines included, before it reads the file names. So
+  each of these passed it: `git add settings.ini && git add .env`; `ls | head` followed on
+  a second line by `git add .env`; and `git add settings.ini;` followed the same way. A
+  plain `git add .env` was blocked. *tested (script):* the gate run alone with made-up hook
+  input, one run, **its decision only**.
 - **The filename gate's header disagrees with its code.** The header says it "Does NOT
   hard-block". The code returns a block decision, and Codex refused the call.
 
@@ -227,6 +233,7 @@ For G6. "Tried" means a case above.
 | The seven kinds of content above | Yes |
 | A push from a script, a Git alias or a typed shell (client hooks) | Yes |
 | `git add` of a secret-named file after another command on the same line (filename gate) | Yes |
+| A secret-named file named after the first `&&`, `\|\|`, `;` or `\|` anywhere in the command (filename gate) | Yes, the gate's decision only |
 | Skipping or redirecting Git's hooks, or a clone without them (Git hooks) | Yes |
 | An allowlist added with the secret | Yes, for the prototype |
 | Publishing that is not a Git push: issue, PR and comment text, chat messages and attachments, files and other changes sent through a forge's API, connector or tool server, releases and their assets, packages and images. A connector can have an authorization of its own, apart from the push credential. | No. *inferred:* neither script reads anything but `git add`, `commit` and `push` commands. The filename gate and the scan are both registered for `Bash` only. |
@@ -272,7 +279,7 @@ So whether a forge check would close any gap above is **unknown**.
 | **Authority** | None needed to commit | The push credential | Staging needs none. The rule asks for the user's confirmation, and no record of it is checked. |
 | **Enforcement** | Client hook | Client hook | Client hook and written rule |
 | **Failure** | Blocks | Blocks | Blocks when it matches. If it cannot tell, it passes. |
-| **Codex 0.172.0** | **Degraded:** commands typed into a shell are not seen; scripts and aliases are missed; hook trust not assessed here | **Degraded:** the same, and the content gaps | **Degraded:** only a command with a line that begins with `git add` or `git stage` |
+| **Codex 0.172.0** | **Degraded:** commands typed into a shell are not seen; scripts and aliases are missed; hook trust not assessed here | **Degraded:** the same, and the content gaps | **Degraded:** only a command with a line that begins with `git add` or `git stage`, and only the names before its first shell operator |
 | **Claude Code** | **Degraded:** scripts and aliases, *inferred* | **Degraded:** the same, and the content gaps, *inferred* | **Degraded:** *inferred* from the code |
 
 **Hook parity.** Both kept hooks were shown to fire on Codex, each with a case it stopped and
@@ -311,9 +318,9 @@ were not run for this assessment.
   dispatched through Claude Code.
 
 **The filename gate has no good path of its own.** It blocks every match. After the user
-says yes, the same command is blocked again. The ways through that the code leaves are an
-environment variable on the hook itself, or a command in which no line begins with
-`git add` or `git stage`.
+says yes, the same command is blocked again. Ways through that the code leaves include an
+environment variable on the hook itself, and a command shaped so that the gate does not
+read the file's name, as above.
 *documented:* `pre-stage-secrets-gate.sh`.
 
 A smaller question: **keeping today's two hooks on Codex needs only registration** and
