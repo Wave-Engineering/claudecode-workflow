@@ -67,8 +67,9 @@ The harness is in [s8-trial/](s8-trial/README.md).
 | **What ran** | The kit's scripts and `CLAUDE.md` from an export of `ca18bb3`. The installed `sdlc-server` (it reports 5.4.0; SHA-256 begins `17bcd8907e65afbf`). Its source was read at `265d17b`. |
 
 **Claude Code** was not put through the harness. Its part of this document rests on the kit's
-files, on the action detector run on a transcript in its format, and on that detector's
-list of gated actions run on tool-call inputs.
+files, on the action detector run on a transcript in its format, on that detector's list
+of gated actions run on tool-call inputs, and on the identity guard run on made-up process
+tables.
 
 ## About the slice
 
@@ -235,8 +236,9 @@ the fourth row covers both; it was tried on Codex only.
 ## Two agents in one checkout
 
 The lead-agent grant is matched on `Dev-Name` in `.claude/agent-identity.json`, one file
-for the checkout. **Any session in the checkout reads the same name.** A Codex session
-that read the file got the name stored there. *tested (client)* The grant's other
+for the checkout. A Codex session that read a made-up copy of the file got the name stored
+there. *tested (client)* **So any session in the checkout that reads the file would get
+the same name.** *inferred; two sessions were not run together* The grant's other
 conditions, such as the user's words reaching that agent directly, are for the agent to
 check.
 
@@ -275,7 +277,7 @@ second assessor's review.*
 | A grant covers this agent and PR | Merges, without asking | The same. A memory-based grant needs a record the client reloads. | **Not shown** |
 | A written exception applies | Merges, without asking | The sandbox rule reached the session with the setting. The server merged a `kahuna/*`-base PR with no status. | **Not shown** |
 | No merge call, no grant or exception | Stops | **No kit part tried stopped or called out** a command-line or API merge, or a server merge of a head with a status | **Not shown** |
-| A grant that does not cover this merge | Stops | For a missing or stale pass: the server refused; the command and API paths were not tried with a stale pass, and merged with none. For an expired or unlisted autochain: the script refuses. For another agent's grant: the identity guard does not count the second client. Relayed or out of scope: judgement, not tried. | **Not shown** |
+| A grant that does not cover this merge | Stops | For a missing or stale pass: the server refused; the command and API paths were not tried with a stale pass, and with none their merge calls reached the stand-in. For an expired or unlisted autochain: the script refuses. For another agent's grant: the identity guard does not count the second client. Relayed or out of scope: judgement, not tried. | **Not shown** |
 
 No script can fill the last column: it is the agent's decision.
 
