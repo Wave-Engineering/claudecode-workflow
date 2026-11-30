@@ -77,6 +77,9 @@ keep it open. The merge closes the item (`feedback_ac_must_be_premerge`).
 |---|---|
 | `/issue` Step 2.5, `/prepwaves` 3.c, `/devspec` Step 3.5 | the agent runs `precheck-ac-gate.sh lint` on the drafted bodies and does not create anything on exit 2 |
 | `/precheck` Job E, `/mmr` 6.5 | the gate grades the PR/MR body and every issue the PR closes; exit 2 blocks the merge |
-| Not enforced | an item created by `gh issue create`, `glab issue create` or the sdlc `work_item` tool directly; an epic or plan closed by hand, which never passes a PR gate. Only the instruction and the author's judgment cover these. |
+| `ac-create-gate.sh` (PreToolUse hook, #1492) | **Blocks** the sdlc MCP tools `work_item`, `work_item_update` (its `body`, and `body_section` under its heading) and `pr_create` when the body has a post-close line. **Warns, and lets the call go ahead,** on `gh` or `glab` `issue`/`pr`/`mr` `create`/`edit`/`update`: the agent is told in its context. `AC_CREATE_GATE_BASH=block` makes the CLI a block too, once the false-positive rate on real use is known. `AC_CREATE_GATE_DISABLED=1` turns it off. |
+| Not enforced | an item whose body is built by a script, read from stdin or sent through `gh api`; an epic or plan closed by hand, which never passes a PR gate; a client without these hooks (a server-side check in mcp-server-sdlc would cover that). Only the instruction, the author's judgment and the precheck backstop cover these. |
+
+The hook reads the lint that sits beside it in the kit, then the one on `PATH`. It fails open with a warning in the agent's context when no lint can be found or the lint errors, so a broken checker never looks like a pass. A line that is checkable but trips the lint takes the `<!-- ac-gate: pre-merge -->` marker, as at precheck.
 
 The last row is the gap a creation-time check would close; it is a separate decision.

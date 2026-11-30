@@ -55,6 +55,19 @@
             "type": "command",
             "command": "~/.claude/scripts/hooks/workflow/pr-ready-gate.sh",
             "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/scripts/hooks/workflow/ac-create-gate.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__sdlc-server__work_item|mcp__sdlc-server__work_item_update|mcp__sdlc-server__pr_create",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/scripts/hooks/workflow/ac-create-gate.sh"
           }
         ]
       }
