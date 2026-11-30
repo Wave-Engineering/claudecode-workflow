@@ -453,8 +453,9 @@ accepts. I found no need for one to move skills: a plain copy loaded the same 43
 
 - **No credential was copied or changed.** A search of the trial directory for common
   credential file names found none. *tested (script)* The stand-in provider needs no key.
-- **Real client files unchanged.** A script hashed 1,693 files before the trial (06:37 EST)
-  and after its last run (07:01 EST): identical. The list's own SHA-256 is
+- **Real client files unchanged.** A script hashed 1,693 files before the trial (06:37 EST),
+  after its last case (07:01 EST), and again after the installer reruns made during code
+  review (08:17 EST): identical each time. The list's own SHA-256 is
   `77c335e821a911de6a179257d93aa7e051b7e63ee526449fca406eb545edf6f4`. *tested (script),
   effect checked* The list is `.claude/settings.json`, `.claude/CLAUDE.md`,
   `.claude/statusline-command.sh`, `.codex/config.toml`, `.codex/AGENTS.md`,
