@@ -206,7 +206,7 @@ row: it reads nothing about trust and runs no hook. *documented: `install`*
 | **Hook listing: registered, enabled** | A removed hook, only against an expected list | Changed, missing, cannot act | **Yes.** It reflects the client's `hooks.json` and config. *inferred* |
 | **Hook listing: `trustStatus`** | Untrusted | Changed, missing, cannot act | **Yes.** The trial wrote `trusted_hash` from the listing's `currentHash` into a temporary `config.toml`, and the client listed the hooks as trusted and ran them. *tested (client), effect checked* |
 | **The trust hash** | A changed registration | A changed script ([S3](install.md#gaps-that-no-registration-closes)) | The same |
-| **`codex exec` output** | A gate that refused something | A safeguard that is absent from one that allowed | Not examined |
+| **`codex exec` output** | A gate that refused something | A safeguard that is absent from one that allowed | **In part.** The client produces the stream, and what the agent's commands print appears inside it. *tested (client)* A saved copy is a file the same user can write. *inferred* Whether a running stream can be altered otherwise was not examined. |
 | **A record each hook writes when run** | That the client dispatched it, for the events that happened. The trial's wrapper kept one. | A hook whose event has not happened. A run that did its job from one that could not. | **Yes**, if kept where the agent can write. *inferred* |
 
 **Forgery is a stated limit, not a failed guarantee.** The agent can write every signal that
