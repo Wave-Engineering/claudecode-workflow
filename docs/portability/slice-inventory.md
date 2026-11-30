@@ -82,6 +82,9 @@ each slice that relies on a hook carries it:
 
 - Each kept hook is **shown to fire** on that client: it stops or calls out the wrong action,
   and lets the right one through.
+- Showing a hook fires includes a **failing** case. In the
+  [S3 trial](install.md#two-others-the-trial-reached), a client sent an event by the same
+  name under a different condition, and the hook recorded a failed test as run (2026-11-30).
 - A hook that cannot be carried is reported as a missing safeguard.
 - Parity is checked against the kit as installed and against the kit on `main`, reported
   separately. They can differ.
