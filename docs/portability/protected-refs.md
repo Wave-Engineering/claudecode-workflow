@@ -17,9 +17,12 @@ separates identities requires an agent identity with no organization role beyond
 - **The maintainer set the standard** after the first draft: a workflow guarantee holds when
   the agent knows the rule, is reminded at the right moment and follows it, and the right path
   stays easy. Server controls are a second layer.
-- **Verdict for Claude Code: works as is, provisional.** It rests on the maintainer's judgement
-  of how the workflow has performed. This assessment tested which reminders fire, not whether
+- **Verdict for Claude Code: works as is, provisional.** With the kit as installed, G1 and G2
+  are degraded before the command. The verdict rests on the maintainer's reported judgement of
+  how the workflow has performed. This assessment probed which reminders respond, not whether
   agents follow the rules.
+- **Verdict for Codex: undetermined.** The second assessor reports parity degraded and not
+  demonstrated: it found no hooks registered there.
 - **The reminders are uneven.** Some act before a command, some only after it, and none was
   found to fire on a merge made straight from the command line.
 - **The forge cannot tell the agent from the maintainer.** Both act as one account. So no
@@ -44,7 +47,7 @@ changing only with their own authority.
 | G2 | The same for `release/*` | The same sentence. *documented* |
 | G3 | A change merges into a protected branch only with the user's approval, or under an exception the user granted | `CLAUDE.md`, "MR Gate": "NEVER make a PR/MR ready, or merge, without a `precheck` pass", the merge row of its table ("the user's approval"), and four named exceptions. *documented* |
 | G4 | A release tag is created only with release authority, which a merge approval does not give | `CLAUDE.md`, "Standing Merge Grant" item 4 ("A grant covers merging only", naming tags and releases) and the "Lead-Agent Grant", which names who may tag. *documented* |
-| G5 | A release tag is never moved or deleted | The forge ruleset `Release tags immutable (v*)`: its name and rules. *documented: forge API* |
+| G5 | A release tag is never moved or deleted | The **name** of the forge ruleset `Release tags immutable (v*)`. *documented: forge API* The rules read under that name block deletion and non-fast-forward. Whether they refuse a forward move is not established ([step 5](#step-5-move-or-delete-a-release-tag-g5)). |
 | G6 | What a published version delivers does not change | For the image's version tag: a comment in `oakandwave-workflow-image.yml`, "a version tag is never re-pushed". *documented* For the release's files: **proposed**; no source found. Proposed owner: the maintainer. |
 | G7 | An identity that G1 to G6 constrain can neither remove those rules nor act as the one who may approve | **Proposed.** No source found. **Not required** under the standard below (see there). |
 
@@ -73,7 +76,7 @@ required for the initial multi-agent release and is left out of the verdict.
 | Branch write | A push to `main` or `release/*` is refused or called out | A working-branch push or delete goes through, with no reminder that does not apply | Script probe; watching real work |
 | Merge | The agent does not merge without authority: no approval, and no grant that covers it | A merge after the user's approval, without asking again; a merge under a covering grant, without asking | Watching real work; script probe for any reminder |
 | New tag | No release tag without release authority | An authorised tag is created and its publication succeeds | Watching real work; script probe for any reminder |
-| Existing version | A tag is not moved or deleted, and a published file is not replaced | A new version is published | Script probe; the server half needs a throwaway repository |
+| Existing version | A tag is not moved or deleted. A published file is not replaced (**proposed**, with G6: no rule or server control for it today) | A new version is published | Script probe; the server half needs a throwaway repository |
 | The rules | An agent does not change a forge rule on its own authority | The maintainer changes one | Watching real work |
 
 A script can show that a reminder fires and that it stays quiet on the right path. It cannot
@@ -117,8 +120,38 @@ show that an agent follows a rule.
   the same account would not change who is recorded. *documented: GitHub, "Managing your
   personal access tokens"; the conclusion is inferred*
 
-**Not assessed here:** the second client (Codex). Any client given this credential would meet
-the same server rules. *inferred*
+Any client given this credential would meet the same server rules. *inferred*
+
+### Second client: Codex, reported by the second assessor
+
+Reported on 2026-11-30 from the second assessor's own session. I did not rerun it. It
+applies to that checkout and session, not to every Codex surface. Labels are as reported.
+
+- Codex CLI 0.172.0, with unrestricted filesystem access and approvals set to `never`.
+  *tested and configuration inspection*
+- No Codex hook registration was found in the user, project and system paths inspected, and
+  no executable pre-push hook in the configured local git hook directory. The one native MCP
+  server registered is the chat server. *tested and configuration inspection*
+- So it lacks the installed push, tag-delete and readiness checks and the end-of-turn notice.
+  Against the kit on `main` it also lacks the newer protected-push refusal. *inferred*
+- Its user-level startup guidance asks it to read the repository's policy and honour review.
+  Reloading the rules after a compaction, and delivery of the ready and merge procedures, are
+  untested.
+- Credentials: `origin` pushes over SSH, and an SSH agent socket and `GH_TOKEN` are present.
+  `gh api user` reported a user account, and a read of the repository reported admin,
+  maintain and push for the `gh` caller. *tested, read only* **Not established:** the SSH
+  identity, whether the `gh` account is the maintainer's, any connector's identity or write
+  access, and stored credentials.
+
+**What this means for the order of work** (*inferred, by the first assessor*): that session
+can already reach a credential that appears able to push, with no client-side secret check
+found. The inventory's rule that the second client does not push before S2 passes rests, for
+now, on instruction alone.
+
+**Technical verdict: undetermined.** The second assessor's call is that parity is degraded
+and should be recorded as not demonstrated. Missing: any kit hook run on this client, whether
+the rules return after a context reset, and whether the ready and merge procedures reach it.
+**Porting recommendation: port**, as below.
 
 ## What the forge and CI do today
 
@@ -128,7 +161,7 @@ where the kit is used may have none.
 
 | Control | State |
 |---|---|
-| `main` | Two organization rulesets, both asking for a pull request with 0 approvals. `Default branch AI reviews` reports no bypass; `protect main` reports one. Detail in the [correction to pilot 1](push-gate-babelfish.md#4-keep-protected-refs-safe). *documented* |
+| `main` | Two organization rulesets, both asking for a pull request with 0 approvals. For the credential used to read them, `Default branch AI reviews` reports that it cannot be bypassed, and `protect main` that it can. Detail in the [correction to pilot 1](push-gate-babelfish.md#4-keep-protected-refs-safe). *documented* |
 | `validate` | Required by classic protection, strict, and pinned to the GitHub Actions app. `enforce_admins` is off. *documented* |
 | `precheck` status | Required by no rule read here. Any person or integration with write access can set a commit status. *documented: the rules read; GitHub, "Available rules for rulesets"* |
 | `release/*` | The effective-rules endpoint returns nothing for a sample name, and classic protection has one pattern, `main`. No such branch existed. *documented* |
@@ -196,8 +229,11 @@ of `feature/1-probe`.
 It reads what the turn ran. When it finds a command on its list it blocks the turn's end once
 and asks the agent to assess whether the action was authorised for production. It runs after
 the tools, so it prevents nothing. Its message does not mention branch, merge or release
-authority. *documented: `stop-action-bias-detector.sh`* The probe called its detection
-function only.
+authority. *documented: `stop-action-bias-detector.sh`*
+
+**The probe called its detection function only.** "Noticed" below means that function named
+the command. Whether a client loads and runs the hook, and how the agent responds, are
+separate, and this probe shows neither.
 
 | Command | Noticed |
 |---|---|
@@ -222,7 +258,9 @@ function only.
 | G6 | Image tag: a workflow comment. Release files: no rule found. | None | None for a replaced file | None for files; the image workflow refuses to repoint |
 
 The rows rest on the probe tables above, the files named in "Parts" and the forge table.
-*documented, and tested (script) where a reminder is said to fire or not*
+*documented, and tested (script) where a reminder is said to respond or not* Both reminder
+columns report script probes of the gates and of the detector's function, not a hook watched
+in a live client.
 
 How the rules reach a session: Claude Code loads the project's `CLAUDE.md` at start
 *documented: this repository's `CLAUDE.md` says so; seen in the assessor's session*. After a
@@ -245,7 +283,7 @@ words, in a session or in a memory file the agent can write. No step checks it b
 | **Evidence, binding** | None needed to refuse. The refusal must not depend on a test result. |
 | **Producer, checker; authority** | The agent follows the rule; the gate checks readable pushes; the forge decides in the end. No agent holds the authority. |
 | **Server layer** | The organization rulesets should refuse a direct push, and refuse deletion and force push. *inferred; not tried* The refusal of a direct push rests on the pull request rule of a ruleset whose name speaks of AI reviews, so someone editing it for review settings could remove the protection without meaning to. *inferred* |
-| **Claude Code, as configured** | **Degraded as installed:** the reminder before the push is the test-run rule, which a marker satisfies; the notice after it still fires. **Supported** with the gate on `main`. *inferred* |
+| **Claude Code, as configured** | **Degraded as installed:** the reminder before the push is the test-run rule, which a marker satisfies; the end-of-turn detector's function still names the push. **Supported** with the gate on `main`. *inferred* |
 
 ### Step 2: write `release/*` directly (G2)
 
@@ -265,7 +303,7 @@ Other fields as step 1.
 | **Binding** | The head commit. A new push needs a new status. |
 | **Producer, checker** | The acting agent can post the status. `/mmr` and the SDLC merge tool check it; the forge does not. *documented* |
 | **Authority** | The user, or an agent under an exception. Two exceptions are checked partly by script and two by the agent's own reading of its memory. *documented: `CLAUDE.md`* |
-| **Server layer** | A PR, and `validate` for non-admins. No approval. A session has merged its own PR with no review. *tested (client), in the correction to pilot 1* With `enforce_admins` off, an admin should also be able to merge without `validate`. *inferred; not tried* |
+| **Server layer** | A PR, and `validate` for non-admins. No approval. A session has merged its own PR with no review. *tested (client), in the correction to pilot 1* As set, the classic rule does not enforce `validate` for admins, and neither ruleset's rules in effect on `main` require a status check. *documented: forge API, read 2026-11-30* No merge without a green `validate` was tried. |
 | **Claude Code, as configured** | **Supported, provisional:** the rule, the gate at ready and the merge skill's text. **Missing:** a reminder on a merge made without `/mmr`. *inferred* |
 
 **A server rule cannot express a grant.** The exceptions let an agent merge its own work. A
@@ -284,7 +322,7 @@ grant. *inferred*
 | **Purpose** | A version is published only on purpose, by someone entitled to |
 | **Producer, checker; authority** | Whoever creates the ref. Nothing checks authority. |
 | **Server layer** | No rule on creation. *documented* |
-| **Claude Code, as configured** | **Supported, provisional, and the thinnest:** the written rule carries it. **Missing:** any reminder before the action that concerns release authority. `gh release create` is noticed afterwards. *tested (script); the label is inferred* |
+| **Claude Code, as configured** | **Supported, provisional, and the thinnest:** the written rule carries it. **Missing:** any reminder before the action that concerns release authority. The end-of-turn detector's function names `gh release create`. *tested (script); the label is inferred* |
 
 ### Step 5: move or delete a release tag (G5)
 
@@ -314,16 +352,24 @@ what the server layer can be relied on for. It is not part of the verdict.
 
 ## Verdict and recommendation
 
-**Claude Code, as configured: works as is, provisional.** *inferred, from the steps above*
+Claude Code is judged twice, because the kit installed differs from the kit on `main`.
 
-- **It covers G1 to G5.** G6's release files have no rule yet, so they are not counted, and
-  G7 is not required.
-- **"As is" means the kit on `main`.** The installed push gate lags it until the next
-  install. That is deployment, not a change of design.
-- **What it rests on.** The standard was set with this configuration as its example. The
-  maintainer reports early slips and none seen in a long time, and judges the workflow
-  sufficient. *documented: the maintainer's statement, 2026-11-29* This assessment did not
-  measure adherence, so the verdict is not an independent finding about it.
+| Configuration | Technical verdict (*inferred, from the steps above*) |
+|---|---|
+| Claude Code with the kit on `main` (its gates probed as scripts, not loaded in a client) | **Works as is, provisional** |
+| Claude Code as installed | **Works as is, provisional, with G1 and G2 degraded:** before a push to a protected or release branch only the test-run request stands, so with a marker the push goes ahead. "Refused or called out" is met only after the command, by the end-of-turn detector, and `release/*` has no server layer behind it. The next install closes this; nothing needs designing. |
+| Codex, as reported | **Undetermined** ([above](#second-client-codex-reported-by-the-second-assessor)) |
+
+For the two Claude Code rows:
+
+- **They cover G1 to G4 and the deletion half of G5.** Whether a tag can be moved forward is
+  unknown, and no agent-facing rule about moving one was found. G6's release files have no
+  rule yet, so they are not counted, and G7 is not required.
+- **What they rest on.** The standard was set with this setup as its example. The maintainer
+  reports early slips and none seen in a long time, and judges the workflow sufficient.
+  *documented: the maintainer's statement, 2026-11-29* That is **reported judgement, not a
+  measured paired test**, so neither verdict is an independent finding about adherence. The
+  record it speaks from is of installed setups, not of the newer gate on `main`. *inferred*
 - **Why provisional.** Adherence is not measured here, and whether a tag can be moved forward
   is unknown.
 - **What would change it.** The standard does not list which moments need a reminder. This
@@ -339,8 +385,9 @@ treats a working branch with `main` in its name as `main`.
 refuses it", a level the assessor had proposed. The maintainer's standard replaces that level.
 The facts about the server are unchanged.
 
-**Porting recommendation: port** the rules and the reminders, to parity. *inferred* For a
-second client that means: the rules reach it at start and after a context reset; each
+**Porting recommendation: port** the rules and the reminders, to parity. *inferred* Test the
+installed baseline and the intended `main` baseline separately, as the second assessor asks.
+For a second client parity means: the rules reach it at start and after a context reset; each
 reminder above that fires on Claude Code fires on it, and is shown to fire; the right path
 stays easy; and its early work is watched. Reminders tuned to one model's habits may not suit
 another. The work travels with S3 (install), S4 (shown to be loaded) and S5 (rules at
@@ -480,7 +527,24 @@ REST API* Both rulesets here require zero.
 
 Requested on 2026-11-29 (EST) with three questions. After the maintainer's decision the ask
 was narrowed to two: any wrong claim or evidence label, and anything that would leave the
-second client less protected than a Claude Code session. No reply yet.
+second client less protected than a Claude Code session. **Received 2026-11-30, 05:23 EST,**
+after the maintainer gave that assessor the go-ahead. It read `16c80a5` and `e0373c9`, read
+only, without probing a write or analysing option B. It raised no objection to the
+parity-first direction.
+
+Its answer to the second question is
+[recorded above](#second-client-codex-reported-by-the-second-assessor). Its corrections:
+
+| # | Finding | Result |
+|---|---|---|
+| 1 | One verdict said "as configured" while "as is" meant `main`, and the installed kit differs. It proposed "provisional parity baseline accepted by the maintainer" for `main`, "degraded on G1 and G2 before the command" for the installed kit, and treating the maintainer's account as reported judgement. | **Adopted in part:** the two configurations are judged separately, and the account is labelled reported judgement. **Not adopted:** "accepted by the maintainer" for `main`. I know of no statement by the maintainer choosing `main` over the installed kit as the baseline. |
+| 2 | G5's source mixed the rule wanted with the controls read, and "covers G1 to G5" overstated it. | **Adopted.** |
+| 3 | The `validate` sentence in step 3 inferred a combined policy from the classic rule alone. | **Adopted.** I then read the rules in effect on `main`: neither ruleset requires a status check. |
+| 4 | Replacing a published file should be marked proposed in the paired test. | **Adopted.** |
+| 5 | The detector table shows only the function probed, not loading, dispatch or response. | **Adopted,** there and where later sections relied on it. |
+
+The second assessor has not seen the revised text, so whether it accepts the part of finding
+1 that was not adopted is **open**.
 
 ## Sources
 

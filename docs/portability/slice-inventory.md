@@ -83,6 +83,8 @@ each slice that relies on a hook carries it:
 - Each kept hook is **shown to fire** on that client: it stops or calls out the wrong action,
   and lets the right one through.
 - A hook that cannot be carried is reported as a missing safeguard.
+- Parity is checked against the kit as installed and against the kit on `main`, reported
+  separately. They can differ.
 - [S1's assessment](protected-refs.md#what-holds-each-rule-today) lists what reminds an agent
   about protected refs today, including where nothing does. Its server controls are held (see
   [below](#held-until-after-the-initial-multi-agent-release)); its client side is not.
