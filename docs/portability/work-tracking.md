@@ -286,15 +286,15 @@ own basis.
 | G2 | `ibm` and `branch_create` refused a name with no number. No hook reminder. | The check is the same code. *inferred* |
 | G3 | **Partly met.** Four wrong cases of `ibm`: three refused, the closed issue passed with a warning. It can pass the wrong checkout. | The wrong-checkout pass was seen; the rest is *inferred* |
 | G4 | `pr_create` refused a call with no `squash_message`. A message without a closing line was not tried; the source refuses one (*documented: `handlers/pr_create.ts`, `lib/precheck-gate.ts` at `265d17b`*). A PR body without `Closes` was not tried. | Not tried |
-| G5 | **Not met** | **Not met** for `ibm`; *inferred* for the other two |
-| G6 | **Not met by default.** Three kinds of readiness are separate. **Startup:** `required = true` met it for a server that fails or is slow to start. **Tools offered:** shown by the request, which a user does not see. **Approval and login:** a tool can be offered and then refused, and a login that fails was not tried. | Not tried |
-| G7 | No extra step with `required = true` and approval settings. | The step as it is today. *inferred* |
+| G5 | **Not met** | **Not met** for `ibm` (*tested (client)*, [one call](#what-was-seen-on-claude-code)); *inferred* for the other two |
+| G6 | **Not met by default.** Three kinds of readiness are separate. **Startup:** `required = true` met it for a server that fails or is slow to start. **Tools offered:** read here from the model request; whether a user can see this was not checked. **Approval and login:** a tool can be offered and then refused, and a login that fails was not tried. | Not tried |
+| G7 | With `required = true` and approval settings, each scripted passing call ran with no prompt. That normal work needs no extra step is *inferred*. | The step as it is today. *inferred* |
 
 ## Verdict and recommendation
 
 | Client | Technical verdict |
 |---|---|
-| Codex 0.172.0, `codex exec` | **Needs redesign, narrowly.** The redesign is shared (G5). The rest is adapter work, in settings. |
+| Codex 0.172.0, `codex exec` | **Needs redesign, narrowly.** The redesign is shared (G5). Of what was tried, startup, approval and a token variable were handled in settings; that the rest is adapter work is *inferred*, with G1 and the keyring login not settled. |
 | Claude Code 2.1.332 | **Needs redesign, narrowly, provisional.** It rests on one tried tool of three and on the shared code. |
 
 The missing part belongs in the shared layer: no setting in a client tells a long-running
@@ -335,7 +335,8 @@ None of this is built.
    `pr_merge` and the wave tools that merge, ahead of anything
    [S8](slice-inventory.md#what-s8-has-to-show) shows. Neither setting replaces a
    limited credential or the user's authority. *the two settings: tested above with `ibm`
-   and `label_list`; the rest proposed*
+   and `label_list`. That approving the whole server covers the merge tools: inferred from
+   that setting and the tool list; no merge tool was tried. The rest is proposed*
 5. **In S4's check:** report an SDLC server that is not registered or did not start.
 
 ## What this means for the milestone
