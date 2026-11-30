@@ -47,7 +47,7 @@ done
 {
 	printf 'model = "stand-in"\nmodel_provider = "standin"\n'
 	printf '[model_providers.standin]\nname = "standin"\nbase_url = "http://127.0.0.1:%s/v1"\nwire_api = "responses"\n' "\$(cat "\$c/port")"
-	printf '[mcp_servers.sdlc-server]\ncommand = "$box/bin/sdlc-server"\n'
+	printf '[mcp_servers.sdlc-server]\ncommand = "$box/bin/sdlc-server"\nrequired = true\n'
 	cat "\$c/extra.toml"
 } >"\$HOME/.codex/config.toml"
 cd "\$c/proj" || exit 1
@@ -84,7 +84,12 @@ run() {
 import json, pathlib, sys
 p = pathlib.Path(sys.argv[1])
 out = {}
-for line in p.read_text().splitlines() if p.exists() else []:
+lines = p.read_text().splitlines() if p.exists() else []
+if lines:
+    tools = json.loads(lines[0])["body"].get("tools", [])
+    names = [x.get("name") for t in tools if t.get("name") == "mcp__sdlc_server" for x in t.get("tools", [])]
+    print(f"  first request offered {len(names)} SDLC tools" + (f": {' '.join(names)}" if len(names) < 10 else ""))
+for line in lines:
     for item in json.loads(line)["body"].get("input", []):
         if item.get("type") == "function_call_output":
             out[item["call_id"]] = item.get("output")
@@ -118,6 +123,12 @@ run '' "$one_tool" "$ibm" "$labels"
 echo "== approvals: the whole server set to auto"
 new_case auto feature/7-x
 run '' 'default_tools_approval_mode = "auto"\n' "$ibm" "$labels"
+echo "== allowlist: only ibm exposed, the server approved"
+new_case allowlist feature/7-x
+run '' "enabled_tools = [\"ibm\"]\n${server}" "$ibm" "$labels"
+echo "== allowlist: only ibm exposed, run with the bypass flag"
+new_case allowlist-bypass feature/7-x
+run "$full" 'enabled_tools = ["ibm"]\n' "$ibm" "$labels"
 echo "== approvals: a value that does not exist"
 new_case bad-value feature/7-x
 run '' 'default_tools_approval_mode = "no-such-value"\n' "$ibm"

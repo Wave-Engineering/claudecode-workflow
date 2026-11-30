@@ -14,20 +14,22 @@ or `CLAUDE.md`.
   tools are not told which checkout the work is in.
 - **Verdict for Claude Code: needs redesign, narrowly, provisional,** for the same reason.
   One of the three affected tools was tried there.
-- **From a second worktree, three tools acted on the wrong checkout** (Codex). `ibm()`
-  passed work on a branch with no issue number, because the server's directory was on a good
-  one. `branch_create` returned success and moved **the server's directory** to the new
-  branch. `pr_create` with no `head` gave the forge **the other checkout's branch**, with
+- **When the intended work was in a second worktree and the server had started in the
+  first, three tools acted on the first** (Codex). The calls named no checkout, and no agent
+  shell moved. `ibm()` passed while the work's branch had no issue number.
+  `branch_create` returned success and moved **the server's checkout** to the new branch.
+  `pr_create` with no `head` gave the stand-in `gh` **the first checkout's branch**, with
   the caller's title and closing line.
 - **`ibm` on a closed issue returns `ok: true`** with a warning.
-- **On Codex, three settings or their absence decide what works.** By default a slow server
-  is missing from the model request and a broken one leaves no error; `required = true`
-  fixed both. By default `exec` refuses each tool call. And the server did not get the
-  client's `GH_TOKEN` unless `env_vars` named it.
+- **On Codex, settings decide what works.** By default a slow server was missing from the
+  model request and a broken one left no error; `required = true` fixed both. With nothing
+  set for the server, `exec` in this harness refused each tool call, under approval policy
+  `never`. The server did not get the client's `GH_TOKEN` unless `env_vars` named it.
+  `enabled_tools` limited which tools the model was offered, with the bypass flag too.
 - **Not settled:** whether `gh` can reach a login kept in the desktop keyring from the
   server's reduced environment.
-- **Porting recommendation: port.** Do not approve every tool of the server to get these
-  steps: the same setting approves its merge tool.
+- **Porting recommendation: port.** Expose only the tools these steps need, and approve
+  them one by one. Approving the whole server also covers its merge tool.
 
 ## Evidence in this document
 
@@ -82,6 +84,14 @@ assessor's own live session, and its server processes were looked at.
 | G6 | If the tools are missing or cannot be used, a person can see it before the work depends on them | A visible failure | *Proposed.* Owner: this slice, with [S4's check](safeguards-loaded.md#the-smallest-check) |
 | G7 | The right path stays easy | No extra step for a normal piece of work | [Method](assessment-method.md#required-strength-for-workflow-guarantees) |
 
+G5 is proposed, and the verdicts rest on it. The reason to hold the tools to it is that G2
+to G4 are about **the work in hand**: tying a result to that work comes before any of them,
+and is not extra scope. It matters only where one server serves more than one checkout.
+**One server for each checkout, with the work kept in it,** is a smaller operating mode
+that does without the change. It would rest on an instruction not to work in another
+worktree, and it was not tried as a mode. *inferred; the second assessor's argument and
+proposal*
+
 Whether an issue is detailed enough to execute is a judgement rule. It was not assessed.
 
 ## The steps today
@@ -129,7 +139,8 @@ stand-in `gh` saw the variable.
 
 ### Whether a call is allowed
 
-No bypass flag in these rows.
+No bypass flag in these rows. `exec` ran them under approval policy `never`, as its refusal
+message says.
 
 | Setting for the server | `ibm` | `label_list` |
 |---|---|---|
@@ -137,6 +148,11 @@ No bypass flag in these rows.
 | `default_tools_approval_mode = "auto"` | Refused | Refused |
 | `default_tools_approval_mode = "approve"` | Ran | Ran |
 | `approval_mode = "approve"` for the `ibm` tool only | Ran | Refused |
+
+**Which tools are offered is a separate setting.** With `enabled_tools = ["ibm"]`, the
+model was offered **one** SDLC tool instead of 81. `ibm` ran, and a call to `label_list`
+was answered `unsupported call`. That was so with the server approved, and also with the
+bypass flag. One run of each.
 
 A value that does not exist stopped the client at startup and listed the accepted ones:
 `auto`, `prompt`, `writes`, `approve`. `prompt` and `writes` were not tried. What the
@@ -152,7 +168,18 @@ interactive interface asks a person was not tried.
 | `pr_create` | Gave `gh` the current branch as head, wrote the squash block and assigned the issue | No `squash_message`: `ok: false`, and no create call was logged |
 
 `ibm` was run with the bypass flag; the other three with the whole server approved and no
-flag. The `/issue` skill's lint step, and the commit and push steps, were not run here.
+flag.
+
+**Steps with no row, and why:**
+
+- **Mark it started.** The passing case is in the `branch_create` row: it asked `gh` to
+  assign the issue. There is no case to stop: no check was found that notices an issue left
+  unmarked.
+- **Commit and push.** Not rerun: [S2](secrets.md) tried the secret checks on them, and
+  [S3](install.md#s1s-hooks) the push refusals. S2 did not pass.
+- **The lint step of `/issue`.** Not run: it is the shell script
+  `precheck-ac-gate.sh`, run by the skill. Whether a model on the second client runs it
+  needs a real model.
 
 ### The work is in another worktree
 
@@ -243,14 +270,14 @@ the session variables named in `env_vars`.
 | G3 | **Partly met.** Four wrong cases of `ibm`: three refused, the closed issue passed with a warning. It can pass the wrong checkout. | The wrong-checkout pass was seen; the rest is *inferred* |
 | G4 | `pr_create` required a squash message with its closing line. A missing `Closes` in the body was not tried. | Not tried |
 | G5 | **Not met** | **Not met** for `ibm`; *inferred* for the other two |
-| G6 | **Not met by default.** `required = true` met it for a server that fails or is slow to start. It does not show a tool that is listed but refused, or a login that fails. | Not tried |
+| G6 | **Not met by default.** Three kinds of readiness are separate. **Startup:** `required = true` met it for a server that fails or is slow to start. **Tools offered:** shown by the request, which a user does not see. **Approval and login:** a tool can be offered and then refused, and a login that fails was not tried. | Not tried |
 | G7 | No extra step with `required = true` and approval settings. | The step as it is today. *inferred* |
 
 ## Verdict and recommendation
 
 | Client | Technical verdict |
 |---|---|
-| Codex 0.172.0, `codex exec` | **Needs redesign, narrowly.** The redesign is shared (G5). The rest is adapter work: three kinds of setting. |
+| Codex 0.172.0, `codex exec` | **Needs redesign, narrowly.** The redesign is shared (G5). The rest is adapter work, in settings. |
 | Claude Code 2.1.332 | **Needs redesign, narrowly, provisional.** It rests on one tried tool of three and on the shared code. |
 
 The missing part belongs in the shared layer: no setting in a client tells a long-running
@@ -264,20 +291,32 @@ the calls worked once configured.
 
 None of this is built.
 
-1. **In the server:** each tool that reads or changes a checkout takes that checkout's path,
-   and says in its reply which directory and branch it used. Without a path, a tool that
-   changes something refuses when the repository has more than one worktree. `/ibm`, `/scp`
-   and `/scpmr` pass the path.
-2. **In the server:** `ibm` on a closed issue returns `ok: false`.
+1. **In the server:** each tool that changes a checkout or the forge, **and each read that
+   a gate relies on,** is bound to a checkout that it validates. The caller names it; the
+   tool checks the repository and the branch or head there before acting, says in its reply
+   what it used, and refuses when the context is ambiguous. A path that is not validated,
+   or a `head` alone, does not show which checkout or repository the work is in. `/ibm`,
+   `/scp` and `/scpmr` pass it.
+2. **In the server:** `ibm` reports separately that the link check **failed**, that it
+   **could not run**, and, within a failure, a **closed** issue and a **missing** one. A
+   closed issue should not read as a pass. Before `ok` changes meaning, a caller that
+   looks at finished work on purpose needs an explicit way to read it. Whether any caller
+   does was not checked.
 3. **Until then, in the skills,** from any worktree but the server's: pass `branch` and
    `repo` to `ibm`; pass `head` to `pr_create`; create the branch with `git`, not
-   `branch_create`. *inferred from the source; of these, only `ibm` with `branch` alone was
-   tried, and it refused.* With `repo` given, `ibm` takes the caller's word for the branch.
-4. **In the installer for Codex:** write `required = true`; name in `env_vars` what the
-   credential and the other servers need, and no more; and approve **tools one at a time**.
-   Approving the whole server would also approve `pr_merge` and the wave tools that merge,
-   ahead of anything [S8](slice-inventory.md#what-s8-has-to-show) shows. *inferred from the
-   whole-server trial, which ran every tool it called*
+   `branch_create`. This lowers the risk and proves nothing: with `repo` given, `ibm`
+   takes the caller's word for the branch. *inferred from the source; of these, only `ibm`
+   with `branch` alone was tried, and it refused*
+4. **In the Codex profile that depends on these tools:** write `required = true`; name in
+   `env_vars` what the credential and the other servers need, and no more. Treat what is
+   offered and what is approved as two decisions. **Offer** with `enabled_tools` only the
+   reviewed issue, branch and PR tools, with none that merges or promotes. **Approve**
+   them one by one, according to what each does and what a person actually checks. Show
+   that the profile in use honours both. Approving the whole server also covers
+   `pr_merge` and the wave tools that merge, ahead of anything
+   [S8](slice-inventory.md#what-s8-has-to-show) shows. Neither setting replaces a
+   limited credential or the user's authority. *the two settings: tested above with `ibm`
+   and `label_list`; the rest proposed*
 5. **In S4's check:** report an SDLC server that is not registered or did not start.
 
 ## What this means for the milestone
@@ -297,7 +336,9 @@ has not passed, so the second client does not push yet.
 | Whether `gh` can use a keyring login from the server | The call described [above](#what-the-credential-has-to-do) |
 | Whether a real model on Codex calls these tools at the right moments, and follows the skills | Watch real sessions on a scratch repository. Needs a real credential: the maintainer's decision. |
 | What the interactive interface shows for approvals | Run it with each setting, with a person present |
-| `branch_create` and `pr_create` from a worktree on Claude Code | The creation trial with Claude Code as the client |
+| What `branch_create` and `pr_create` do on Claude Code when the intended work is in a worktree other than the one the server started in | The creation trial with Claude Code as the client |
+| Whether any caller uses `ibm` to look at a closed issue on purpose | Trace its callers before changing `ok` |
+| Whether one server for each checkout holds as an operating mode | Say how a session is kept in its checkout, and watch real work |
 | Whether today's wave or helper paths reach the worktree cases | Trace where each calls these tools, and which directory its server started in |
 | The GitLab path | The same trials with a stand-in `glab` |
 
@@ -320,4 +361,23 @@ and writing took it past the 60-minute ceiling.
 
 ## Second assessor's review
 
-Not yet requested.
+Semaphore reviewed this document and its harness at `e777b21`, read-only. They ran no
+harness, inspected no credential store and made no forge call. Their points, all adopted:
+
+| Point | What changed |
+|---|---|
+| The redesign verdict holds if one server is to serve more than one checkout. G5 is a precondition of G2 to G4. Keep one server for each checkout as a smaller operating mode. | Said under [Guarantees](#guarantees) |
+| For `ibm`, tell a failed check from one that could not run, and a closed issue from a missing one. Give deliberate readers of closed work a way before changing `ok`. | Item 2 of the [smallest change](#smallest-change-proposed), and an unknown |
+| "From a second worktree" says more than ran. | The opening and the unknown's row now say where the work and the server were, and that no shell moved |
+| Bind and validate the checkout for gate reads as well as changes. A path or a `head` alone is not proof. | Items 1 and 3 |
+| Separate which tools are offered from which are approved; Codex documents `enabled_tools`. `required = true` suits a profile that depends on these tools. Keep startup, discovery and login readiness apart. | Item 4 and the G6 row. **The allowlist was then tried here;** the reviewer has not seen those results. |
+| Say that the `exec` refusal was under policy `never` in this harness. | The opening and the approval table |
+
+**Their observation of their own setup,** unchecked here: in their interactive 0.172.0
+checkout, `codex mcp list` showed the chat server only, and their shell had a `GH_TOKEN`
+variable. They looked only at whether it was present. They did not inspect the keyring. A
+variable in a shell does not show what a server would inherit, so the keyring question
+stays open. They also noted that S2's rule that the second client does not push still
+applies.
+
+No disagreement is left open. The reviewer has not seen the text as changed.
