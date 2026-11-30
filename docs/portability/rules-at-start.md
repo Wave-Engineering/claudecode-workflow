@@ -90,7 +90,8 @@ the client's own instruction-file loading, so G1 and G2 do not rest on a skill r
 ## What the client sends
 
 *tested (client). Two runs of every case with the final script, with the same report
-(09:25 to 09:31 EST). Earlier runs used coarser or faulty reports and are not relied on.*
+(09:35 to 09:43 EST). Earlier runs are not relied on: their reports or resume paths were
+weaker.*
 
 "Whole" means that the file's exact decoded text, every character, was inside one string
 of the request. "Cut" gives the length of the leading part that was there.
@@ -115,7 +116,11 @@ of the request. "Cut" gives the length of the leading part that was there.
 
 ¹ The case asked only what is loaded, or how a resume treats a change. Compaction and
 resume were tried on four single-file cases: the first three rows and the fallback alone.
-**No case with two or more files was taken through a reset.** ² Nothing was loaded at
+In those four rows, "Resumed session" stands for **two resumes with the same result:** of
+the session made at start, and of the separate session in which the compaction was forced.
+The report shows by thread id which session each one resumed. The edit and delete rows
+resumed the session made at start. **No case with two or more files was taken through a
+reset.** ² Nothing was loaded at
 start, so there was
 nothing to follow through a reset. That a later load could differ was not tried.
 
@@ -163,8 +168,9 @@ asked for by `CLAUDE.md` and by `post-compact-reread`. *documented*
 
 ## Written rules that no hook or gate script checks
 
-A rule is left out of this list where a registered hook, or a script a skill runs, can fail
-on it. Those cover: pushes to protected and release branches, secret scans, staged secret
+A rule is left out of this list where a registered hook, or a script or tool check that a
+skill calls, can fail on it. Some listed rules are checked **in part,** and their rows
+say so. Those cover: pushes to protected and release branches, secret scans, staged secret
 file names, marking a PR ready, the form of acceptance-criteria boxes, and the issue's
 required sections. Two end-of-turn detectors cover only asking to run `/precheck`, and
 turns that took certain gated actions. *documented: the settings template and the hook
@@ -180,13 +186,13 @@ client's own record of commands and replies, whose form differs by client.
 | Read the project configuration file at session start | Yes, from the session record |
 | Merge only on the user's approval or a written exception | **In part.** The forge shows the merge. Whether authority existed needs the session record and the grant's text. |
 | Verify every acceptance criterion before ticking it | **In part.** The session record shows what was read. Whether that was enough is judgement. |
-| Have an issue before starting work | **In part.** Issue and commit times show order, not when work began. |
+| Have an issue before starting work | **In part.** The `ibm` tool, called by `/scp` and `/precheck`, checks later that the branch is linked to an open issue. Issue and commit times show order. Neither shows when work began. |
 | After a merge, verify the linked issues closed | **In part.** The forge shows the state; the session record shows whether the agent looked. |
 | Write issues detailed enough to execute without design choices | **No,** beyond the required sections. Quality is judgement. |
 | Put a sighting outside your work on the triage list, not in an issue | **In part.** Entries and issues can be seen. A sighting that was never recorded cannot. |
 | Read the wave axioms before wave work | Yes, from the session record |
 | Do not stop on a question you can answer | **In part.** The session record shows each stop. Whether it was needed is judgement. |
-| Branch from `main` | Yes, from git history, for a pushed branch |
+| Branch from `main` | Yes, from git history, for a pushed branch. The `branch_guard` tool, called by `/precheck`, checks the PR's base, not where the branch was cut. |
 | Use the project's tooling and add no new formatter or linter | **In part,** from the diff |
 | Prove CI plumbing with a failing and a passing PR | Yes, from forge history, where it was done |
 | Keep procedural logic out of CI YAML | Yes, from the diff |
@@ -298,7 +304,7 @@ does not arrive.
 ## Time
 
 The issue was opened at 09:07 EST, the draft was complete at about 09:18 EST, and the
-cases added after the review had run by 09:31 EST: within the method's 60 minutes.
+cases added after the two reviews had run by 09:43 EST: within the method's 60 minutes.
 
 ## Second assessor's review
 
@@ -330,3 +336,13 @@ start, whole, or again after a reset. No model request or warning display was in
 and no configuration was changed.
 
 **Nothing stays disagreed.**
+
+### A later correction, from the automated pre-merge review
+
+At `4a95a6f`, the "Resumed session" results in the four single-file reset rows came **only
+from resuming the compaction session:** the harness ran start, then compaction in a new
+session, then "resume the newest". No ordinary resume of an unchanged file had been run,
+and the text did not say so. Neither the first assessor nor the second assessor's review
+had raised it. The harness now resumes both sessions and reports which one each resume
+picked up. Both gave the results in the table. The same review found the rule for the
+unchecked-rules list too narrow; it and two rows are corrected.

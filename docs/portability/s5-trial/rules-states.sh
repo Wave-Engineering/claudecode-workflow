@@ -44,7 +44,7 @@ done
 } >"$HOME/.codex/config.toml"
 flags=(--dangerously-bypass-approvals-and-sandbox --json)
 cd "$(cat "$c/cwd")" || exit 1
-if [[ "$mode" == resume ]]; then
+if [[ "$mode" == resume* ]]; then
 	timeout 90 codex exec resume --last "${flags[@]}" "carry on" </dev/null >"$out/exec.jsonl" 2>"$out/exec.err"
 else
 	timeout 90 codex exec "${flags[@]}" "run the scripted steps" </dev/null >"$out/exec.jsonl" 2>"$out/exec.err"
@@ -79,6 +79,7 @@ new_case() {
 	printf '["echo one", "echo two"]\n' >"$c/plan-start.json"
 	cp "$c/plan-start.json" "$c/plan-compact.json"
 	printf '[]\n' >"$c/plan-resume.json"
+	cp "$c/plan-resume.json" "$c/plan-resume-after-compact.json"
 }
 
 step() { bash "$s3/boxed.sh" "$work/box" "$c/home" "$c/proj" bash "$work/box/step.sh" "$c" "$1" >"$c/out/$1.log" 2>&1 || true; }
@@ -91,6 +92,17 @@ reqs = [json.loads(l) for l in open(out / "requests.jsonl")] if (out / "requests
 reqs = [r for r in reqs if r["path"].endswith("/responses")]
 code = (out / "exec.exit").read_text().strip() if (out / "exec.exit").exists() else "?"
 print(f"  [{mode}] codex exit {code}, {len(reqs)} model requests")
+
+def session_of(step_dir):
+    for line in (step_dir / "exec.jsonl").read_text().splitlines():
+        event = json.loads(line)
+        if event.get("type") == "thread.started":
+            return event["thread_id"]
+
+# which session a resume picked up, by the client's own thread id
+if mode.startswith("resume"):
+    same = [d.name for d in sorted(out.parent.iterdir()) if d.is_dir() and not d.name.startswith("resume") and session_of(d) == session_of(out)]
+    print(f"    resumed the session made by: {', '.join(same) or '(none of the earlier steps)'}")
 expected = {p.name: p.read_text() for p in sorted((out.parent.parent / "expected").iterdir())}
 
 def strings(node):
@@ -133,7 +145,9 @@ for line in (out / "exec.err").read_text().splitlines():
 PY
 }
 
-three() { for m in start compact resume; do
+# "resume --last" takes the newest session. So the first resume continues the start
+# session, and the second the separate session that the compact step creates.
+through_resets() { for m in start resume compact resume-after-compact; do
 	step "$m"
 	report "$m"
 done; }
@@ -142,19 +156,19 @@ echo "== user-level file, the sample as it is"
 new_case user
 make_file "$c/home/.codex/AGENTS.md" USER 0
 wc -c <"$c/home/.codex/AGENTS.md"
-three
+through_resets
 
 echo "== project file, the sample as it is"
 new_case project
 make_file "$c/proj/AGENTS.md" PROJ 0
 wc -c <"$c/proj/AGENTS.md"
-three
+through_resets
 
 echo "== project file over the limit (41,000 bytes)"
 new_case over
 make_file "$c/proj/AGENTS.md" PROJ 41000
 wc -c <"$c/proj/AGENTS.md"
-three
+through_resets
 
 echo "== user-level sample plus a 10,000-byte project file"
 new_case both
@@ -182,7 +196,7 @@ echo "== only CLAUDE.md, named as a fallback file name in the client's settings"
 new_case fallback
 make_file "$c/proj/CLAUDE.md" CLAUDEMD 10000
 echo 'project_doc_fallback_filenames = ["CLAUDE.md"]' >"$c/extra-config.toml"
-three
+through_resets
 
 echo "== fallback setting: CLAUDE.md in the root, AGENTS.md in the subdirectory"
 new_case mixedroot

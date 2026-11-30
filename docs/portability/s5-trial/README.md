@@ -15,6 +15,11 @@ what was run. The kit does not install or test it.
 [`../s3-trial/real-home-hashes.sh`](../s3-trial/real-home-hashes.sh), and compare
 afterwards.
 
+**Which session is resumed.** The compaction step starts a new session, and a resume takes
+the newest one. So the reset cases run start, resume, compaction, then resume again: the
+first resume continues the start session and the second the compaction session. The report
+names the earlier step whose thread id each resume has.
+
 **What each run should show** is in the assessment's table.
 
 **It prints the client's warnings whole.** S3's rules script counted lines that matched
@@ -24,9 +29,10 @@ aliases, reading stdin).
 
 ## What is not preserved
 
-- Five earlier runs. The first counted matching lines of client output and lacked the
+- Seven earlier runs. The first counted matching lines of client output and lacked the
   three settings cases; the next two compared markers only. The two after those compared
   exact text but reported another file's shared first five characters as a partial match.
+  The last two resumed only the compaction session in the reset cases.
 - Reading the recorded requests for the two notices on resume, and for the shape of the
   request after compaction.
 - Rereading S3's saved output, which showed that its claim about the cut was false.
