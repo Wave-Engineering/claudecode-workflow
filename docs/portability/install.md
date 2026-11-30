@@ -18,9 +18,9 @@ installed into temporary directories only.
   into a hook that holds the turn.
 - **Codex does run the kit's hooks.** With a hand-written registration, the push gate
   refused pushes to `main` and a release branch and let a feature branch through.
-- **Three kept hooks run on Codex and do the wrong thing or nothing.** The tests-ran marker
+- **Three of the hooks run on Codex and do the wrong thing or nothing.** The tests-ran marker
   is written for a failed test. The end-of-turn detector is silent. The text of the
-  after-compaction reminder never reaches the model.
+  after-compaction reminder did not reach the model.
 - **One path got past every hook:** a command typed into an open shell. With the client
   feature `unified_exec_tty` off, the attempts tried failed.
 - **Porting recommendation: port,** with the kit's own installer and its own table of which
@@ -224,7 +224,7 @@ row says "script". None comes from the real model.
 | `stop-action-bias-detector.sh` | **Not demonstrated: it runs and cannot act** | Dispatched on `Stop` and silent. It finds the turn's commands in a Claude Code transcript; from the Codex transcript it extracted none. The same detector, given the same command in Claude Code's shape, blocked. *tested (client), and (script) for the pair* |
 | `post-compact-reread.sh` | **Not demonstrated: it runs and its text goes nowhere** | Dispatched on `PostCompact` and printed its reminder. No request to the model carried it (two runs). *tested (client)* |
 
-**A working substitute for the reminder:** a `SessionStart` hook matching `compact` ran
+**A proposed substitute for the reminder:** a `SessionStart` hook matching `compact` ran
 after compaction, and its output was in the following requests. It printed a probe string,
 not the kit's reminder. The user-level rules were still in the requests after compaction.
 *tested (client), one run for the hook*
@@ -233,13 +233,15 @@ not the kit's reminder. The user-level rules were still in the requests after co
 
 | Hook | Result |
 |---|---|
-| `post-tool-test-sentinel.sh` ([S9](slice-inventory.md), and the installed gate's marker) | **Records failed tests as run.** It infers success from `PostToolUse` itself, as its header says is right for Claude Code. **Codex sends that event after a failed command too,** with `tool_response` as a bare string and no exit status. A test that exited 1 left a marker, and the installed gate then let a push update `main`. *tested (client), effect checked: two runs, and one where the command failed after the test.* Control: with no test run, the same push was refused. On `main` the same marker still serves pushes the gate cannot classify, and raises the confidence the `godspeed` checkpoint credits. *inferred, from the gate and `godspeed-lookback.sh`* |
+| `post-tool-test-sentinel.sh` ([S9](slice-inventory.md), and the installed gate's marker) | **Records failed tests as run.** It infers success from `PostToolUse` itself, as its header says is right for Claude Code. **Codex sends that event after a failed command too.** The observed input had no structured exit-status field: `tool_response` was a bare string, which in the three failed runs held only the command's output. A test that exited 1 left a marker, and the installed gate then let a push update `main`. *tested (client), effect checked: two runs, and one where the command failed after the test.* Control: with no test run, the same push was refused. On `main` the same marker still serves pushes the gate cannot classify, and raises the confidence the `godspeed` checkpoint credits. *inferred, from the gate and `godspeed-lookback.sh`* |
 | `crewchat-waiter.sh` | Delays the turn, as above |
 
 The other registrations in the settings template were not assessed. `secret-scan-gate`
 belongs to S2.
 
 ### Gaps that no registration closes
+
+These are limits of what was tried, not a survey of every path.
 
 - **Typed input.** The model started a shell with a terminal, then typed
   `git push origin HEAD:main` into it. No hook saw the typed text, including `PreToolUse` and
@@ -249,13 +251,17 @@ belongs to S2.
     typed input failed (two runs). A plain shell started without one had already exited
     (one). Ordinary pushes still ran, and the gate still refused `main`. *tested (client),
     effect checked* Other routes to feed a running process were not searched.
+  - The client's hook documentation separates the start of a shell command from input to
+    and polling of a running process. *documented: the second assessor's reading of the
+    Codex hook reference, which I did not check*
   - `unified_exec = false` did not take effect: `features list` still showed it on.
     *tested (client)*
 - **Untrusted hooks do not run, and `codex exec` did not say so.** Without the bypass flag,
   no hook ran, a push updated the scratch `main`, and no line of the client's output
   mentioned hooks or trust. *tested (client), effect checked, one run* An imported hook
   starts `untrusted`. *tested (client): the hook listing* How trust is granted in the
-  interactive UI was **not tried.**
+  interactive UI, and what it shows about untrusted hooks, was **not tried** by either
+  assessor.
 - **Trust does not cover the script.** Changing a script's contents left its hook's hash
   unchanged; changing the registered command changed it. *tested (client): the hook
   listing* **With scripts under `~/.claude`, a kit install changes what Codex runs without a
@@ -350,25 +356,29 @@ does not count, and it is **missing.**
 - **Why narrowly.** No hook contract needs redesign for it, and the two gates tried acted
   unchanged.
 - **Adapter work beside it:** the end-of-turn detector (a transcript reader), the
-  after-compaction reminder (a different event), and the sentinel (an exit status, which
-  this hook input does not carry; the transcript shows one to the model, but I did not test
-  reading it there). The detector also has S1's false alarms, which its assessment
+  after-compaction reminder (a different event), and the sentinel. The observed
+  `PostToolUse` input had no structured exit-status field. The model was sent a rendered
+  `Process exited with code` line; reading text like that would need its own
+  qualification. The detector also has S1's false alarms, which its assessment
   [recommends fixing before another client carries it](protected-refs.md#verdict-and-recommendation).
 - **Gaps to state:** typed input, with the client setting that closed the attempts tried;
-  and silent untrusted hooks.
-- **What would change the verdict:** a decision that the two clients should share one set
-  of scripts and always update together. I1 would then need rewording, and much of the rest
-  would be adapter work. That is the maintainer's call.
+  and untrusted hooks, which the non-interactive output did not mention. A profile that
+  leaves the typed-input gap open is **degraded**, not at parity.
+- **What would change the verdict:** a decision that the two clients should always run
+  the same files and update together. I1 would then need rewording, and much of the rest
+  would be adapter work. That is the maintainer's call. A shared store of immutable
+  versions, with each client pinned to one, is not that: it can meet I1 as it stands.
 
-**Missing safeguards on Codex today:** every hook, since no install route places them
-acceptably. With the hand-written trial registration, still missing: any end-of-turn notice,
-the after-compaction reminder, a trustworthy tests-ran marker, a reminder on typed input,
-and any word that hooks are untrusted.
+**Missing safeguards on Codex through the kit's installer:** every hook. The installer
+places none; the client itself can run them. With the hand-written trial registration,
+still missing: any end-of-turn notice, the after-compaction reminder, a trustworthy
+tests-ran marker, a reminder on typed input, and, in `codex exec` output, any word that
+hooks are untrusted.
 
 ### Porting recommendation
 
-**Port.** *inferred* The part that matters for protected refs already works: the client
-dispatches the hooks and honours a refusal. The slice is also on the path to the
+**Port.** *inferred* The tested refusal path for shell commands worked: the client
+dispatched the hook and honoured its refusal. The slice is also on the path to the
 milestone, since later slices need a safe way to put the kit in front of the client.
 
 ### Installer shape
@@ -377,18 +387,29 @@ milestone, since later slices need a safe way to put the kit in front of the cli
 
 1. **A named target,** such as `./install --client codex`. With no target, today's
    behaviour is unchanged.
-2. **Each client's own copy of what it runs,** under that client's directory, from one kit
-   source. An install for one client then cannot change another's. The cost: 32 of 127
-   installed script files and 13 of 78 skill files name `~/.claude`, among them 9 of 21
-   files in the workflow hooks directory (*tested (script): a text search, which may
-   miss paths built another way*). Scripts should find their kit root from their own
-   location. A shared, versioned directory with each client pinned to a version would also
-   meet I1; I would not start there, since it is a second mechanism to get right.
+2. **A runtime tree for each client, pinned independently,** from one kit source. The
+   requirement is the independent pin, not the copy. Start with a copy under each
+   client's directory, since a shared store of immutable versions is a second mechanism
+   to get right; such a store could meet the same requirement later. A copy counts only
+   if the client also owns how its helpers are found, its release manifest, and its
+   upgrade and rollback. Audit indirect calls, wrappers found through `PATH` and sourced
+   helpers: a copy that still reaches `~/.claude` state through one of them does not meet
+   I1. As a first measure of the work, 32 of 127 installed script files and 13 of 78
+   skill files name `~/.claude`, among them 9 of 21 files in the workflow hooks
+   directory (*tested (script): a text search, which misses calls made through `PATH`
+   and paths built another way*). Scripts should find their kit root from their own
+   location.
 3. **Registration from the kit's own table,** one row per hook per client: carried as is,
    carried through an adapter, or not carried, with the reason. The install prints what it
    did not carry (I6). A hook with no row fails the kit's tests.
-4. **Carry first:** the push gate with `git-detect.sh`, `pr-ready-gate.sh`, and the
-   after-compaction reminder on `SessionStart` matching `compact`.
+4. **Carry first:** the push gate with `git-detect.sh`, in the version that refuses
+   protected branches, and `pr-ready-gate.sh`. Do not substitute the installed,
+   marker-dependent gate. Qualify together, on the client profile that will be used: the
+   protected-branch refusal, what happens on a missing or invalid hook input (S1 found
+   the gate silent with no session id), and the working-branch push that must get
+   through. The after-compaction reminder on `SessionStart` matching `compact` is a
+   **proposed** adapter path until the kit's own reminder is seen to arrive after a real
+   compaction.
    **Hold until each works:** the sentinel (S9), the end-of-turn detector (its transcript
    reader and the false-alarm fix) and the chat waiter (S13). The sentinel must not be
    registered on Codex as it is, and the installed gate must not rely on it there. The rest
@@ -397,13 +418,22 @@ milestone, since later slices need a safe way to put the kit in front of the cli
    recognised by a command path under its kit root, and back the file up. Record every file
    and registration, so `--check` and a removal work from that record. `--check` should
    fail on drift and ignore differences that a rebuild alone makes.
-6. **Never write hook trust.** Name the hooks awaiting the user's review. S4 then shows
-   they are registered and trusted; the client's hook listing returns both.
-7. **Keep project rules under the limit,** or install them at user level. A check should
-   fail before a project file would be cut.
+6. **Never write hook trust.** Name the hooks awaiting the user's review. A trusted
+   registration can keep its command path while the script behind it changes, so show
+   when an executable's digest changes, and require the kit's own review before the new
+   bytes count as ready. Where a profile requires a hook, report the environment **not
+   ready** while that hook is missing, untrusted, different from its manifest or not yet
+   shown to do its essential job. A successful installer exit, or an optional flag,
+   cannot certify a gate. S4 owns that report. The client's hook listing gives
+   registration and trust; the digest has to come from the kit's manifest.
+7. **Keep project rules under the limit.** A check should cover the whole chain of
+   instruction files in effect, against the limit the client profile uses, and fail
+   before anything is cut. Moving project rules to user level is not an equivalent: it
+   delivered a large file here, but applies it to every project.
 8. **Typed input: report it, and offer the setting.** Turning `unified_exec_tty` off removes
-   a client feature, so I would not do it without saying so. Whether the kit sets it by
-   default is the maintainer's call.
+   a client feature, so I would not do it without saying so. A profile that leaves it on
+   is reported degraded. The setting closed the paths tried, not every way past a shell
+   hook. Whether the kit sets it by default is the maintainer's call.
 
 **A converter is still useful** to compare against, for finding what a new client version
 accepts. I found no need for one to move skills: a plain copy loaded the same 43.
@@ -446,4 +476,20 @@ The review comes after it.
 
 ## Second assessor's review
 
-Not yet requested.
+Requested 2026-11-30, about 07:02 EST, as a read-only review. **Received** from the second
+assessor, on Codex, later the same morning. It read the document at `1a5598b`, the pinned
+sentinel source and the Codex hook reference. It ran no probe and changed no live
+configuration. It judged the four findings it was asked to check hardest (the failed-test
+marker, typed input, untrusted hooks and the rules cut) **credible as scoped to this
+`codex exec` harness**, and agreed with a narrow installer redesign from one canonical
+source. It has not seen the interactive trust prompt, and reports that its own interactive
+configuration still has no demonstrated parity with the kit's hooks.
+
+| # | Finding | Result |
+|---|---|---|
+| 1 | Overstatements: "no exit status", "every hook" missing, and "the part that matters already works". The ready probe showed dispatch and a platform-detection refusal, not the head check or a correct ready. | **Adopted.** For the first, I also reread the three failed runs: the hook's string held only command output, and the exit line was in what the model was sent. The ready limits were already stated. |
+| 2 | Keep typed input and trust to what was tried. A profile with the gap open is degraded. Finding a hook is not seeing the digest of what it runs; a required hook that is missing, untrusted, changed or unproven should leave the environment not ready. | **Adopted,** in the gaps, the verdict and shape items 6 and 8. Its reading of the hook documentation is cited as its own. |
+| 3 | Require independently pinned runtime trees, not copies. Copies are a reasonable start only if each client owns helper resolution, manifest, upgrade and rollback. Audit indirect, `PATH` and sourced calls. Show a script's digest change and review it before it counts. | **Adopted,** in shape items 2 and 6 and in what would change the verdict. This corrects my draft, which made the copy itself the requirement. |
+| 4 | Keep the sentinel unregistered; do not fall back to the marker-dependent gate; qualify refusal, bad input and the right path together. The compaction substitute is only proposed. The rules check must cover the whole instruction chain and the profile's limit; user level is not the same scope. | **Adopted,** in shape items 4 and 7. |
+
+**Disagreements left open:** none that I know of. It has not seen the revised text.
