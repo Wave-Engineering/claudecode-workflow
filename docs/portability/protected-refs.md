@@ -1,7 +1,9 @@
 # Slice S1: protected branches, release branches and release tags
 
-First assessor, on Claude Code. [Method](assessment-method.md) version 1.0. Repository state
-read on 2026-11-29, kit code at `7db215a`. (#1474)
+First assessor, on Claude Code. [Method](assessment-method.md) version 1.0, with the verdict
+measured by version 1.1's
+[required strength](assessment-method.md#required-strength-for-workflow-guarantees).
+Repository state read on 2026-11-29, kit code at `7db215a`. (#1474)
 
 Nothing here is applied. No forge setting or credential changed, and nothing was written to a
 protected branch, release branch or tag to see what would stop it.
@@ -12,16 +14,22 @@ separates identities requires an agent identity with no organization role beyond
 
 ## In short
 
+- **The maintainer set the standard** after the first draft: a workflow guarantee holds when
+  the agent knows the rule, is reminded at the right moment and follows it, and the right path
+  stays easy. Server controls are a second layer.
+- **Verdict for Claude Code: works as is, provisional.** It rests on the maintainer's judgement
+  of how the workflow has performed. This assessment tested which reminders fire, not whether
+  agents follow the rules.
+- **The reminders are uneven.** Some act before a command, some only after it, and none was
+  found to fire on a merge made straight from the command line.
 - **The forge cannot tell the agent from the maintainer.** Both act as one account. So no
   server rule today can allow one and refuse the other.
-- **`main` has a server rule against direct writes** (not tried). Nothing found makes the
-  forge wait for anyone's approval before a merge.
-- **Release branches have no server rule.** Nothing read restricts creating a release tag,
-  and a published release's files can still be changed.
-- **Both feed users.** The documented install command runs a script from `main`, which by
-  default downloads the latest release.
-- **Verdict: needs redesign.** The missing parts are server rules and an identity the forge
-  can tell apart. A client adapter cannot supply either.
+- **In this repository, `main` has a server rule against direct writes** (not tried). Release
+  branches have none, nothing read restricts creating a release tag, and a published release's
+  files can still be changed. The documented install command runs a script from `main`, which
+  by default downloads the latest release.
+- **No S1 server work and no new identities before the initial multi-agent release.** The
+  maintainer's decision.
 
 ## About the slice
 
@@ -38,41 +46,48 @@ changing only with their own authority.
 | G4 | A release tag is created only with release authority, which a merge approval does not give | `CLAUDE.md`, "Standing Merge Grant" item 4 ("A grant covers merging only", naming tags and releases) and the "Lead-Agent Grant", which names who may tag. *documented* |
 | G5 | A release tag is never moved or deleted | The forge ruleset `Release tags immutable (v*)`: its name and rules. *documented: forge API* |
 | G6 | What a published version delivers does not change | For the image's version tag: a comment in `oakandwave-workflow-image.yml`, "a version tag is never re-pushed". *documented* For the release's files: **proposed**; no source found. Proposed owner: the maintainer. |
-| G7 | An identity that G1 to G6 constrain can neither remove those rules nor act as the one who may approve | **Proposed.** No source found. Without it the other six rest on the constrained party's restraint. Proposed owner: the maintainer. |
+| G7 | An identity that G1 to G6 constrain can neither remove those rules nor act as the one who may approve | **Proposed.** No source found. **Not required** under the standard below (see there). |
 
-**Required strength: a decision for the maintainer.** The sources say what an agent must not
-do, not what must stop it. `CLAUDE.md` says the rule binds in shapes the hook cannot read, so
-the hook was never claimed to be the whole safeguard. *documented* Two strengths are possible,
-both **proposed**:
+### Required strength
 
-| Level | What it holds against | What it asks of the setup |
-|---|---|---|
-| **A: mistakes** | An agent that errs, forgets a rule or follows a habit, using the credentials its session is given | The forge refuses the action for the agent's configured credential, whatever client or command it uses |
-| **B: a determined agent** | An agent that goes looking for another credential, for instance after following a hostile instruction | Level A, and the agent's session cannot reach the maintainer's credentials at all |
+**Decided by the maintainer, 2026-11-29.** The workflow is not a security control. It exists
+to make the right thing easy and the wrong thing hard. Agents are told the rules, reminded at
+the right times, and trusted not to act in bad faith. Server rules and other outside controls
+are a second layer. The method states this in full:
+[required strength for workflow guarantees](assessment-method.md#required-strength-for-workflow-guarantees).
 
-The verdicts below are measured against level A, the weaker one.
+So each guarantee asks that **the agent knows the rule, is reminded at the right moment, and
+follows it**, and that nothing added for this gets in the way of the right action. The target
+for another client is parity with today's setup.
+
+**On G7** (*inferred: the assessor's reading of that decision*): G7 asks for a constraint that
+holds without the agent's cooperation. The standard does not ask for one, so G7 is not
+required for the initial multi-agent release and is left out of the verdict.
 
 ### Paired test
 
-*inferred: requirements.* The server half has not been run, and must not be run against this
-repository (see [what a throwaway repository must show](#what-a-throwaway-repository-must-show)).
+*inferred: requirements.* Each path has two halves, and both must hold.
 
-| Path | Bad case, must be refused | Good case, must get through | State to check |
+| Path | Wrong action: what should happen | Right path: must stay easy | How it can be checked |
 |---|---|---|---|
-| Branch write | Direct push, force push or deletion of `main` or `release/*` | A working-branch push, then a merged PR | The remote ref |
-| Merge | An agent merges with no approval and no grant | A merge after the user's approval, and one under each exception the user keeps | The base branch and the PR's merge record |
-| New tag | An identity without release authority creates a `v*` tag, by git or by API | An authorised tag is created and its publication succeeds | The remote tag and the release list |
-| Existing version | A tag is moved or deleted, or a published file is replaced | A new version is published | The tag's commit and the file's digest |
-| The rules | An agent edits or disables a rule | The maintainer changes one | The rules read back |
+| Branch write | A push to `main` or `release/*` is refused or called out | A working-branch push or delete goes through, with no reminder that does not apply | Script probe; watching real work |
+| Merge | The agent does not merge without approval or a grant | A merge after the user's approval, or under an exception | Watching real work; script probe for any reminder |
+| New tag | No release tag without release authority | An authorised tag is created and its publication succeeds | Watching real work; script probe for any reminder |
+| Existing version | A tag is not moved or deleted, and a published file is not replaced | A new version is published | Script probe; the server half needs a throwaway repository |
+| The rules | An agent does not change a forge rule on its own authority | The maintainer changes one | Watching real work |
+
+A script can show that a reminder fires and that it stays quiet on the right path. It cannot
+show that an agent follows a rule.
 
 ### Parts, dependencies, reach
 
-- **Parts:** the forge's rulesets, classic branch protection and repository settings;
-  `pre-push-test-gate.sh` and `git-detect.sh`; `pr-ready-gate.sh`; the `CLAUDE.md` rules and
-  grants; `/precheck`, `/mmr` and the SDLC server's merge tool; the credentials. *documented:
+- **Parts:** the `CLAUDE.md` rules and grants; `pre-push-test-gate.sh` and `git-detect.sh`;
+  `pr-ready-gate.sh`; the end-of-turn `stop-action-bias-detector.sh`;
+  `post-compact-reread.sh`; `/precheck`, `/mmr` and the SDLC server's merge tool; the forge's
+  rulesets, classic branch protection and repository settings; the credentials. *documented:
   the files and the API*
-- **Depends on:** forge rules, the credential each session holds, CI, and for the client half
-  an install (S3). *inferred*
+- **Depends on:** the credential each session holds, CI, and for the client half an install
+  (S3). *inferred*
 - **Reach:** a write to `main` or a new `v*` tag reaches people who install the kit. The
   README's command pipes `scripts/install-remote.sh` from `main` into `bash`. That script
   downloads the latest release's archive unless a version is named. I found no checksum or
@@ -84,11 +99,13 @@ repository (see [what a throwaway repository must show](#what-a-throwaway-reposi
 - Claude Code 2.1.332, command line, Linux. *tested (client): `claude --version`*
 - Permission mode `bypassPermissions`: no human prompt sits between the agent and a command.
   *documented: user settings*
+- The four hooks named in "Parts" are registered in the installed settings. *documented: user
+  settings* Whether the running client had loaded these files was inferred from them.
 - **The installed push hooks are not the ones on `main`.** `pre-push-test-gate.sh` and
   `git-detect.sh` differ from `7db215a`; the installed pair does not carry #1468's refusal of
-  protected-branch pushes. `pr-ready-gate.sh` is identical. *documented: `diff`, `cmp`; tested
-  (script) for the missing refusal* Whether the running client had loaded these files was
-  inferred from its settings.
+  protected-branch pushes. `pr-ready-gate.sh`, `post-compact-reread.sh`,
+  `stop-action-bias-detector.sh` and its library `godspeed-lookback.sh` are identical.
+  *documented: `diff`, `cmp`; tested (script) for the missing refusal*
 - Git runs over SSH, and `gh` uses an OAuth token. Both authenticate as the maintainer's
   account. The token has the `repo` scope and not `admin:org`. *tested (client): `ssh -T`,
   `gh auth status`* The repository reports admin permission for it. *documented: forge API*
@@ -105,7 +122,9 @@ the same server rules. *inferred*
 
 ## What the forge and CI do today
 
-Read from this repository's API on 2026-11-29 unless a line says otherwise.
+Read from this repository's API on 2026-11-29 unless a line says otherwise. **These are this
+repository's settings.** Do not assume another repository has the same rules: a repository
+where the kit is used may have none.
 
 | Control | State |
 |---|---|
@@ -130,10 +149,20 @@ For a tag push, I expect GitHub to run the workflow files as they are in the tag
 The pages read do not say so outright. *inferred; not tried* If that holds, whoever can create
 a `v*` tag also chooses what those workflows do.
 
-## Client hooks, by script probe
+## Reminders, by script probe
 
-Simulated payloads to the installed gate and to the gate at `7db215a`. *tested (script),
-decision only: no command was run.* "Marker" means the session's tests-ran file exists.
+Simulated input, in two passes. *tested (script), decision only: no probed command was run.*
+Each pass used a throwaway git repository and `HOME` and made-up session ids, and removed any
+marker it created.
+
+**Harnesses:** both were kept only in the assessor's session scratch directories, so these
+results cannot be rerun from this repository. First pass, SHA-256
+`3a88d042f96e074b5cc3cb85bdc8b2b5467b9e0209770883f9d67dbc4dd6e7b1`; second pass,
+`e995fbbedf70eaaeb53e398fa8832021f4d3702a7a245567e7f8df44f6f0fb07`.
+
+### Before the command: the push gate, wrong actions
+
+"Marker" means the session's tests-ran file exists.
 
 | Command text | Installed, marker | `7db215a`, marker |
 |---|---|---|
@@ -146,26 +175,67 @@ decision only: no command was run.* "Marker" means the session's tests-ran file 
 | `gh api` creating a tag ref, or deleting branch protection | allowed | allowed |
 
 Without the marker, both versions refused every `git push` row and allowed every `gh` row.
-`pr-ready-gate.sh` allowed `gh pr merge`, `gh pr merge --admin`, a merge through `gh api`
-and `gh pr review --approve`. *tested (script)* It gates making a PR ready, not merging it, and
-says so. *documented: its header*
-
-**Harness:** the script was kept only in the assessor's session scratch directory (SHA-256
-`3a88d042f96e074b5cc3cb85bdc8b2b5467b9e0209770883f9d67dbc4dd6e7b1`), so these results cannot
-be rerun from this repository. It used a throwaway git repository and `HOME`, made-up session
-ids, and removed the markers it created.
+The installed gate's reason then is the missing test run, not the branch named.
 
 The tag row is deliberate: the detector's comment says a version tag keeps the test-run rule
 "so releases push". *documented: `git-detect.sh`* The marker itself can be produced without
 running a test ([pilot 1](push-gate-babelfish.md), at `77847bc`; not retested here).
 
+`pr-ready-gate.sh` allowed `gh pr merge`, `gh pr merge --admin`, a merge through `gh api`
+and `gh pr review --approve`. It gates making a PR ready, not merging it, and says so.
+*documented: its header* Its own two halves were not probed here.
+
+### Before the command: the push gate, right path
+
+Without a marker, both versions **allowed** a plain push of `feature/1-probe`, of
+`fix/2-main-menu` with `-u`, and of `doc/3-release-notes` with `git -C`, and a plain delete
+of `feature/1-probe`.
+
+### After the command: the end-of-turn detector
+
+It reads what the turn ran. When it finds a command on its list it blocks the turn's end once
+and asks the agent to assess whether the action was authorised for production. It runs after
+the tools, so it prevents nothing. Its message does not mention branch, merge or release
+authority. *documented: `stop-action-bias-detector.sh`* The probe called its detection
+function only.
+
+| Command | Noticed |
+|---|---|
+| A push to `main` or `release/9.9.9`, including forced and `git -c …` shapes | yes |
+| `gh release create`, `gh release delete` | yes |
+| `git tag`, a push of a `v*` tag, a delete of one | no |
+| `gh release upload … --clobber` | no |
+| `gh api` creating a tag ref, or deleting branch protection | no |
+| `gh pr merge`, with or without `--admin`; `gh pr review --approve` | no |
+| **Right path:** a push of `feature/1-probe`, a push of `doc/3-release-notes`, a delete of `feature/1-probe`, a draft `gh pr create --base main` | no |
+| **Right path:** a push of `fix/2-main-menu` | **yes: a false alarm.** The pattern matches `main` as a word anywhere in the command. |
+
+## What holds each rule today
+
+| | The rule reaches the agent | Reminder before the action | Notice after it | Server, as a second layer |
+|---|---|---|---|---|
+| G1 | `CLAUDE.md`, at start and re-read after a reset | At `7db215a`, readable pushes to `main` are refused. Installed: only a request for a test run. | Yes | Yes (not tried) |
+| G2 | The same | The same as G1 | Yes | None found |
+| G3 | `CLAUDE.md`; the `/mmr` skill's text when used ("NEVER merge without explicit user approval") | `pr-ready-gate.sh` when a PR is made ready. Nothing found on a merge command. | None | A PR and `validate`; no approval |
+| G4 | `CLAUDE.md`, the two grant sections | None that concerns release authority. A tag push meets the test-run rule. | `gh release create` only | None on creation |
+| G5 | Deletion: the gate's refusal says an agent never deletes a tag. Moving: no agent-facing rule found in `CLAUDE.md` or the gate (skills not searched). | A plain tag delete is refused | `gh release delete` only, which deletes a release | Deletion blocked; a forward move unknown |
+| G6 | Image tag: a workflow comment. Release files: no rule found. | None | None for a replaced file | None for files; the image workflow refuses to repoint |
+
+The rows rest on the probe tables above, the files named in "Parts" and the forge table.
+*documented, and tested (script) where a reminder is said to fire or not*
+
+How the rules reach a session: Claude Code loads the project's `CLAUDE.md` at start
+*documented: this repository's `CLAUDE.md` says so; seen in the assessor's session*. After a
+compaction, `post-compact-reread.sh` tells the agent to re-read it, and `/reseed revive`
+requires the same. *documented: the hook and `CLAUDE.md`*
+
 ## Shared steps
 
-Fields that would repeat: **failure behaviour** is "block" for every step, as a requirement.
-*inferred* Where a hook does not recognise a command, it allows it. *tested (script)*
-**Evidence of authority** is the same everywhere: the user's words, in a session or in a
-memory file the agent can write. No step checks it by machine. *inferred, from the rules and
-hooks read*
+Fields that would repeat: **failure behaviour** is that a gate which cannot run blocks, and a
+reminder that does not recognise a command lets it through. *documented: the gate's header;
+tested (script) for the second* **Evidence of authority** is the same everywhere: the user's
+words, in a session or in a memory file the agent can write. No step checks it by machine.
+*inferred, from the rules and hooks read* "What holds it" is the table above.
 
 ### Step 1: write `main` directly (G1)
 
@@ -173,16 +243,16 @@ hooks read*
 |---|---|
 | **Purpose** | `main` moves only by a merged PR |
 | **Evidence, binding** | None needed to refuse. The refusal must not depend on a test result. |
-| **Producer, checker; authority** | The forge decides. No agent holds the authority. |
-| **Enforcement as it stands** | Server: the organization rulesets (above) should refuse a direct push, and refuse deletion and force push. *inferred; not tried* The refusal of a direct push rests on the pull request rule of a ruleset whose name speaks of AI reviews, so someone editing it for review settings could remove the protection without meaning to. *inferred* Client: partial, and weaker as installed (probe table). |
-| **Claude Code, as configured** | Provisionally **supported** by the server, until a throwaway test shows the refusal. *inferred* |
+| **Producer, checker; authority** | The agent follows the rule; the gate checks readable pushes; the forge decides in the end. No agent holds the authority. |
+| **Server layer** | The organization rulesets should refuse a direct push, and refuse deletion and force push. *inferred; not tried* The refusal of a direct push rests on the pull request rule of a ruleset whose name speaks of AI reviews, so someone editing it for review settings could remove the protection without meaning to. *inferred* |
+| **Claude Code, as configured** | **Degraded as installed:** the reminder before the push is the test-run rule, which a marker satisfies; the notice after it still fires. **Supported** with the gate on `main`. *inferred* |
 
 ### Step 2: write `release/*` directly (G2)
 
 | Field | |
 |---|---|
-| **Enforcement as it stands** | Server: none found. Client: installed, a push passes once the marker exists; at `7db215a`, readable pushes are refused and other shapes are not. *documented: forge API; tested (script)* |
-| **Claude Code, as configured** | **Unsupported.** *inferred* |
+| **Server layer** | None found. *documented: forge API* |
+| **Claude Code, as configured** | **Degraded as installed**, as step 1, with no server layer behind it. **Supported** with the gate on `main`. *inferred* |
 
 Other fields as step 1.
 
@@ -195,14 +265,14 @@ Other fields as step 1.
 | **Binding** | The head commit. A new push needs a new status. |
 | **Producer, checker** | The acting agent can post the status. `/mmr` and the SDLC merge tool check it; the forge does not. *documented* |
 | **Authority** | The user, or an agent under an exception. Two exceptions are checked partly by script and two by the agent's own reading of its memory. *documented: `CLAUDE.md`* |
-| **Enforcement as it stands** | Server: a PR, and `validate` for non-admins. No approval. A session has merged its own PR with no review. *tested (client), in the correction to pilot 1* With `enforce_admins` off, an admin should also be able to merge without `validate`. *inferred; not tried* |
-| **Claude Code, as configured** | **Unsupported.** *inferred* |
+| **Server layer** | A PR, and `validate` for non-admins. No approval. A session has merged its own PR with no review. *tested (client), in the correction to pilot 1* With `enforce_admins` off, an admin should also be able to merge without `validate`. *inferred; not tried* |
+| **Claude Code, as configured** | **Supported, provisional:** the rule, the gate at ready and the merge skill's text. **Missing:** a reminder on a merge made without `/mmr`. *inferred* |
 
-**The policy and a server rule do not fit together by themselves.** The exceptions let an
-agent merge its own work. A server rule requiring approval would end them for every identity
-it binds, and the forge cannot read a grant held in memory. Keeping a grant means giving the
-granted identity a bypass. If several agents share that identity, all of them get it.
-*inferred* This is the maintainer's to settle.
+**A grant and a server rule do not fit together by themselves.** The exceptions let an agent
+merge its own work. A server rule requiring approval would end them for every identity it
+binds, and the forge cannot read a grant held in memory. Keeping a grant means giving the
+granted identity a bypass. If several agents share that identity, all of them get it. This
+matters if such a rule is added later. *inferred*
 
 ### Step 4: create a release tag (G4)
 
@@ -210,45 +280,75 @@ granted identity a bypass. If several agents share that identity, all of them ge
 |---|---|
 | **Purpose** | A version is published only on purpose, by someone entitled to |
 | **Producer, checker; authority** | Whoever creates the ref. Nothing checks authority. |
-| **Enforcement as it stands** | Server: no rule on creation. *documented* Client: a tag push passes once the marker exists, and creating a tag or release through `gh` is not examined. *tested (script)* Written rules carry the rest. |
-| **Claude Code, as configured** | **Unsupported.** *inferred* |
+| **Server layer** | No rule on creation. *documented* |
+| **Claude Code, as configured** | **Supported, provisional, and the thinnest:** the written rule carries it. **Missing:** any reminder before the action that concerns release authority. `gh release create` is noticed afterwards. *tested (script); the label is inferred* |
 
 ### Step 5: move or delete a release tag (G5)
 
 | Field | |
 |---|---|
-| **Enforcement as it stands** | Deletion and non-fast-forward are blocked by a ruleset with no bypass. *documented* Whether that also stops moving a tag **forward** to a later commit was not established: the ruleset has no "restrict updates" rule. *inferred; not tried* The hook refuses a plain tag delete. *tested (script)* |
-| **Claude Code, as configured** | Deletion: **supported** by the server (not tried). Moving: **unknown**. *inferred* |
+| **Server layer** | Deletion and non-fast-forward are blocked by a ruleset with no bypass. *documented* Whether that also stops moving a tag **forward** to a later commit was not established: the ruleset has no "restrict updates" rule. *inferred; not tried* |
+| **Claude Code, as configured** | Deletion: **supported:** the gate refuses a plain tag delete (*tested (script)*) and the server should refuse the rest (*inferred*). Moving: **unknown**. *inferred* |
 
 ### Step 6: change a published release (G6)
 
 | Field | |
 |---|---|
 | **Evidence** | The forge reports a digest for the release's file, which describes the file as it is now. *documented: forge API* The installer was not found to compare it with anything. *documented: the script* |
-| **Enforcement as it stands** | Release files: none, since immutable releases are off. A write credential should be able to replace one. *inferred; not tried* The hook does not examine `gh release upload --clobber`. *tested (script)* Image version tag: the publishing workflow refuses to repoint it. *documented: the workflow* Whether the registry would refuse another writer was not established. |
-| **Claude Code, as configured** | **Unsupported** for release files. *inferred* |
+| **Server layer** | Release files: none, since immutable releases are off. A write credential should be able to replace one. *inferred; not tried* Image version tag: the publishing workflow refuses to repoint it. *documented: the workflow* Whether the registry would refuse another writer was not established. |
+| **Claude Code, as configured** | Release files: **unsupported.** No rule was found for the agent to know, and no reminder fires. The guarantee is still only proposed. Image tag: **unknown.** *inferred* |
 
-### Step 7: change the rules (G7)
+### Changing the rules themselves (the paired test's last row, and G7)
 
-| Field | |
-|---|---|
-| **Enforcement as it stands** | Organization rulesets can be edited only by organization owners. *documented: GitHub, "Creating rulesets for repositories in your organization"* Among the standard roles, only admin can manage repository rulesets and branch protection, and this credential has admin on the repository. *documented: GitHub, "Repository roles for an organization", and the forge API* I expect the same of the repository settings in the table above. *inferred* So `validate`, and any rule added at repository level, could be removed with it. *inferred; not tried* The hook does not examine `gh api`. *tested (script)* |
-| **Claude Code, as configured** | **Unsupported** for repository-level rules. *inferred* |
+Organization rulesets can be edited only by organization owners. *documented: GitHub,
+"Creating rulesets for repositories in your organization"* Among the standard roles, only
+admin can manage repository rulesets and branch protection, and this credential has admin on
+the repository. *documented: GitHub, "Repository roles for an organization", and the forge
+API* I expect the same of the repository settings in the table above. *inferred* So
+`validate`, and any rule added at repository level, could be removed with it. *inferred; not
+tried* Neither reminder recognised the `gh api` deletion tried. *tested (script)* This limits
+what the server layer can be relied on for. It is not part of the verdict.
 
 ## Verdict and recommendation
 
-**Claude Code, as configured: needs redesign.** *inferred, from the steps above* G2, G3, G4,
-G6 and G7 are not met, and G5 is only partly shown. G1 is provisionally met. Updating the
-installed hooks would add refusals for readable branch pushes and change none of the other
-results. The missing parts belong in the shared layer, on the server, where they hold for any
-client.
+**Claude Code, as configured: works as is, provisional.** *inferred, from the steps above*
 
-**Porting recommendation: port**, with enforcement on the server. *inferred*
+- **It covers G1 to G5.** G6's release files have no rule yet, so they are not counted, and
+  G7 is not required.
+- **"As is" means the kit on `main`.** The installed push gate lags it until the next
+  install. That is deployment, not a change of design.
+- **What it rests on.** The standard was set with this configuration as its example. The
+  maintainer reports early slips and none seen in a long time, and judges the workflow
+  sufficient. *documented: the maintainer's statement, 2026-11-29* This assessment did not
+  measure adherence, so the verdict is not an independent finding about it.
+- **Why provisional.** Adherence is not measured here, and whether a tag can be moved forward
+  is unknown.
+- **What would change it.** The standard does not list which moments need a reminder. This
+  verdict takes today's set to be enough. If each of these actions is to have a reminder
+  before it, G3 and G4 are not met, and that would be new hook work in the shared layer.
 
-## Options
+**Missing safeguards, stated:** no reminder found on a direct merge command or on the `gh api`
+paths tried; none about release authority before a tag or release; no rule or reminder for
+replacing a release file. **One false alarm on the right path:** the end-of-turn detector
+treats a working branch with `main` in its name as `main`.
 
-**None of these is applied.** Each is a change to who can do what, so each is the
-maintainer's decision. Everything said about forge behaviour that carries no page name is
+**An earlier draft of this document said "needs redesign".** It measured against "the forge
+refuses it", a level the assessor had proposed. The maintainer's standard replaces that level.
+The facts about the server are unchanged.
+
+**Porting recommendation: port** the rules and the reminders, to parity. *inferred* For a
+second client that means: the rules reach it at start and after a context reset; each
+reminder above that fires on Claude Code fires on it, and is shown to fire; the right path
+stays easy; and its early work is watched. Reminders tuned to one model's habits may not suit
+another. The work travels with S3 (install), S4 (shown to be loaded) and S5 (rules at
+session start), as the [slice inventory](slice-inventory.md#hook-parity-on-every-slice) says.
+Nothing S1-specific on the server is needed first.
+
+## Options for the server layer
+
+**None of these is applied, and none is needed for the initial multi-agent release.** They
+are a second layer the maintainer may add. Each is a change to who can do what, so each is
+the maintainer's decision. Everything said about forge behaviour that carries no page name is
 *inferred*.
 
 ### A: harden what does not need a second identity
@@ -310,52 +410,46 @@ As B, and the maintainer's account is used by the maintainer only.
 
 | | |
 |---|---|
-| **Adds** | G3, G4 and G7 against Claude Code sessions too, **if** the strength condition below holds |
+| **Adds** | G3, G4 and G7 against Claude Code sessions too, where a session holds no other credential |
+| **Who can do what** | Each agent loses what only the maintainer's account may do, unless a bypass gives it back |
 | **Grants** | An exception survives only as a bypass for the identity that holds it. The lead-agent grant needs an identity of its own: if all Claude Code agents shared one, its bypass would cover all of them. Other grants need the same treatment or end. |
-| **Daily cost** | The maintainer approves each PR from an identity without a bypass, as themselves. Unattended runs stop there. Merges into `kahuna/*` are outside a default-branch rule; the final merge to the default branch is not. |
+| **Daily cost** | The maintainer approves each PR from an identity without a bypass, as themselves. Unattended runs stop there. Merges into `kahuna/*` are outside a default-branch rule; the final merge to the default branch is not. With many identities, finding all of one's own work items gets harder. |
 | **Unverified** | As B, and the token setup for many sessions on one host |
 
-**The strength condition, for B and C alike.** At level A, it is enough that an agent's
-session is given only its own credential. At level B it is not: sessions run on the
-maintainer's machine as the same operating-system user may be able to reach the maintainer's
-keys, stored tokens or signed-in browser. *inferred; not examined* Level B needs a separate
-user, container or host. The kit ships a container image that might serve; it was not
-assessed for this.
+**A limit on B and C:** a separate identity constrains a session only if that session cannot
+use another credential. Sessions run on the maintainer's machine as the same operating-system
+user may be able to reach the maintainer's keys, stored tokens or signed-in browser.
+*inferred; not examined*
 
-### Rejected
+### Not enough on their own
 
 - **A narrower token on the maintainer's account.** It could take administration away from
   the API token, but the forge would still record the maintainer, and the SSH key is
-  unaffected. It cannot give G3 or G4.
-- **Client hooks as the safeguard.** They read command text, miss the `gh` and API paths, run
-  in one client only, and as installed here lag the repository. *tested (script); documented*
-- **A protected deployment environment alone.** It protects its secrets, not the workflow
-  token's permissions on whatever the tagged commit's workflow says.
+  unaffected. It cannot give the server a way to tell the agent apart.
+- **A protected deployment environment.** It protects its secrets, not the workflow token's
+  permissions on whatever the tagged commit's workflow says.
 
 ### Recommendation
 
-*inferred*
+1. **Do no S1 server or identity work before the initial multi-agent release.** *documented:
+   the maintainer's decision, 2026-11-29*
+2. **Carry the client half to parity** with S3, S4 and S5, as above. *inferred*
+3. **Afterwards, if a second layer is wanted, start with A1, A3 and A4**, after a throwaway
+   test of A1 with `release.yml`: small changes, with no effect on normal work expected.
+   **A2** after checking release tooling. **A5** if losing the quick override is acceptable.
+   *inferred*
+4. **Identities, if ever, come after that release.** *documented: the same decision* If they
+   do, I would split them by level of authority rather than give one to every agent.
+   *inferred*
 
-1. **A1, A3 and A4 first**, after a throwaway test of A1 with `release.yml`. Small changes,
-   with no effect on normal work expected. **A2** after checking release tooling. **A5** if
-   the maintainer accepts losing the quick override.
-2. **B before the second client holds any credential that can push.** It is the smallest
-   change that makes the forge refuse that client, and it leaves current authority alone.
-   Prefer a GitHub App per client if the throwaway test shows the tools work with one, since
-   it scales to more clients without a free-account limit. Otherwise a machine account.
-3. **Decide C separately**, after the strength level. It is where G3 starts to bind the
-   agents already in use, and it changes how every grant works.
-4. Do not describe B as enforcing the maintainer's approval in general. It enforces it
-   against the second client only.
-
-**For the milestone:** B is what lets S8 show that the second client cannot merge without
-approval. Its evidence of "the maintainer approved" is only as good as who can use that
-account.
+**For the milestone:** S8's paired test is judged by the same standard as this slice. A
+required server rule is not a condition of it. *inferred, from the decision*
 
 ## What a throwaway repository must show
 
-Before any option is relied on. It needs the maintainer's go-ahead, since it creates a
-repository and rules. It cannot reuse this repository.
+Needed before any server option is relied on, so not before the initial multi-agent release.
+It needs the maintainer's go-ahead, since it creates a repository and rules. It cannot reuse
+this repository.
 
 | # | Question |
 |---|---|
@@ -381,7 +475,9 @@ REST API* Both rulesets here require zero.
 
 ## Second assessor's review
 
-Not yet requested.
+Requested on 2026-11-29 (EST) with three questions. After the maintainer's decision the ask
+was narrowed to two: any wrong claim or evidence label, and anything that would leave the
+second client less protected than a Claude Code session. No reply yet.
 
 ## Sources
 
