@@ -136,6 +136,10 @@ user's authority behind it. The cases below are proposed:
   lead-agent grant is matched on the agent name in a file kept per checkout
   (`.claude/agent-identity.json`), so two agents working in one checkout would read the same
   name. *inferred, from `CLAUDE.md`; not tried* Identity is S11, later in this order.
+  [S8](merge-authority.md#two-agents-in-one-checkout) looked further, without running two
+  agents together: a Codex session reading a made-up identity file got the name in it, and
+  the kit's guard against two sessions in a checkout counts Claude processes only, tried on
+  made-up process tables (2026-11-30).
 
 ### After the milestone
 
