@@ -24,8 +24,8 @@ any hook.
   deleted** after trust had the same trusted, enabled listing as before.
 - **No diagnostic naming a hook was found for those two** in the captured hook listing or
   `codex exec` output. With the script deleted, the push output carried three lines of an
-  untraced error that also appeared with every script in place. The interactive UI and the
-  client's other logs were not examined.
+  untraced error. No other S4 case's kept output had them, but one S3 case with the hook
+  scripts in place did. The interactive UI and the client's other logs were not examined.
 - **A hook that runs and cannot act** was also listed as trusted and enabled.
 - **A trust record can be written without a review.** The trial computed it from the listing
   and wrote it into a temporary home's config, and the client accepted it.
@@ -181,12 +181,13 @@ row: it reads nothing about trust and runs no hook. *documented: `install`*
   stderr contained "hook" or "trust". In "untrusted", the two lines that matched did so
   through the temporary directory's name, and neither was about a hook. Where the gate
   refused, its refusal appeared. *tested (client)*
-- **The three failing outputs, read in full** (second run): beside the turn's own events
+- **The "removed", "changed" and "missing" outputs, read in full** (second run): beside the turn's own events
   they held a message about the stand-in model's metadata, a warning about the temporary
   directory, a notice about reading stdin, and the push result. In "missing", the push
   result began with three lines of `Failed to create stream fd: No such file or directory`.
-  They name no hook. An S3 case with the hook scripts in place, `untrusted-main-push`, had
-  the same three, so they do not mark a deleted script. Their source was not traced.
+  They name no hook. No other S4 case from that run had them, "removed" and "changed"
+  included. But an S3 case with the hook scripts in place, `untrusted-main-push`, had the
+  same three, so they do not by themselves mark a deleted script. Their source was not traced.
   *tested (client); the S3 output is not preserved* So in the captured output of these runs,
   **no diagnostic was found that told a missing safeguard from one with nothing to
   refuse.** *inferred* This covers the hook listing and `codex exec --json` with its
@@ -285,7 +286,7 @@ or looked for every state above.
 **Port.** *inferred* **And fix the removed-registration gap in `--check` now,** since it
 affects the client in use today. The next slices put gates in front of a second client, and in these
 runs a gate that was untrusted, removed, changed or deleted let the push through, and no
-message about the hook was found in the captured output. Without a report, a pass from such a client could not be told
+message about the hook was found in the captured `codex exec` output. Without a report, a pass from such a client could not be told
 from a gate that never ran.
 
 ### The smallest check

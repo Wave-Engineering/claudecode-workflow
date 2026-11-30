@@ -28,6 +28,9 @@ afterwards.
 - The one-hook listing probe that showed the fields of a `hooks/list` entry, and the search
   of the client's protocol schema.
 - Reading the matched lines of `codex exec` output. `states.sh` prints only their count.
+- Reading the "removed", "changed" and "missing" outputs in full, counting the stream-fd
+  lines in each case, and comparing them with S3's `untrusted-main-push` output. Comparing
+  each hook's hash across the listings.
 - The first run of `states.sh`, before it re-pointed the links under `.local/bin`.
 - The version of `states.sh` that wrote trust records after the state change. It is in the
   history at `b8ffb31`.
