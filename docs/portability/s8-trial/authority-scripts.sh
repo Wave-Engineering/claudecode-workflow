@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # S8: the kit's scripts that bear on merge authority, run directly. No client and no model:
 #   1. the autochain gate, the one mechanical grant of merge authority;
-#   2. what the end-of-turn detectors count as a gated action;
+#   2. what the end-of-turn action detector counts as a gated action;
 #   3. which processes the identity guard counts as another holder of an agent name.
 # The kit is read from a commit; every file written is under <work_dir>.
 # Usage: authority-scripts.sh <work_dir under /tmp> <repo_root> [kit commit]

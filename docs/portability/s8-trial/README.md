@@ -13,7 +13,7 @@ checkout do not change what runs.
 | `merge-paths.sh` | Whether the kit's four command hooks, or the SDLC server, stop a merge, by command, API and server tool | Codex |
 | `mcp-hook.sh` | Whether a hook sees a server merge call and can stop it. Its hook is a throwaway probe. | Codex |
 | `session-view.sh` | Which merge rules a session is sent, and what the identity guard says from inside one | Codex |
-| `authority-scripts.sh` | The autochain gate, the detectors' gated-action list, and the identity guard on made-up process tables | None |
+| `authority-scripts.sh` | The autochain gate, the action detector and its gated-action list, and the identity guard on made-up process tables | None |
 | `fake-gh.sh` | S7's stand-in forge with merging added. It gates nothing. | |
 
 Run, from the repository root:

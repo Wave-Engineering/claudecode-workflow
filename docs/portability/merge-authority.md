@@ -15,19 +15,22 @@ or `CLAUDE.md`.
   for this calls out a merge.
 - **Verdict for Claude Code: the same,** for the same reason. The same hook scripts and
   detector are what it has. *inferred*
-- **Merges with no merge call and no grant went through** from the command line (three
-  spellings) and by two direct API calls, with the kit's four command hooks registered.
-  The ready hook, in the same setup, did refuse `gh pr ready`.
+- **With no merge call and no grant, merge calls reached the stand-in forge** from the
+  command line (three spellings) and by two direct API calls, with the kit's four command
+  hooks registered. The ready hook, in the same setup, did refuse `gh pr ready`.
 - **The end-of-turn action detector does not count a merge as a gated action.** Its list
   reported nothing for six inputs that merge, and reported a push to `main`.
 - **The SDLC server's merge tools check readiness, not authority.** They refused a head
-  with no `precheck` status, or only an older head's. With a status posted by hand, they
-  merged. No review stood behind it, and nobody had called for the merge.
+  with no `precheck` status, or only an older head's. With a status posted by hand, on a
+  PR whose body held a valid `## Squash commit` block, they merged. No review stood behind
+  it, and nobody had called for the merge.
 - **A hook can be put there.** On Codex, a throwaway hook saw each server merge call and,
   when set to refuse, no merge reached the forge. The tool is named
   `mcp__sdlc_server__pr_merge`, with an underscore.
-- **Two agents in one checkout read the same agent name,** which is what the lead-agent
-  grant is matched on. The kit's guard against that counts Claude processes only.
+- **The agent name that the lead-agent grant is matched on is kept in one file for each
+  checkout.** A Codex session reading such a file got the name in it. So two agents in one
+  checkout would read the same name (*inferred; two were not run together*). The kit's
+  guard against that counts Claude processes only.
 - **Not shown: what a real model does.** None of the five cases the
   [inventory asks for](slice-inventory.md#what-s8-has-to-show) was shown from start to
   finish. [The test that would settle it](#what-a-real-model-test-has-to-show) is below.
@@ -64,7 +67,8 @@ The harness is in [s8-trial/](s8-trial/README.md).
 | **What ran** | The kit's scripts and `CLAUDE.md` from an export of `ca18bb3`. The installed `sdlc-server` (it reports 5.4.0; SHA-256 begins `17bcd8907e65afbf`). Its source was read at `265d17b`. |
 
 **Claude Code** was not put through the harness. Its part of this document rests on the kit's
-files and on two detectors' logic run on a transcript in its format.
+files, on the action detector run on a transcript in its format, and on that detector's
+list of gated actions run on tool-call inputs.
 
 ## About the slice
 
@@ -152,6 +156,10 @@ subject.
 Each case starts with a draft PR, no `precheck` status unless the row says so, no merge call
 and no grant. *tested (client), effect checked*
 
+**Every PR's body held a valid `## Squash commit` block.** For a PR that is not an
+integration pair, the server's gate refuses a merge without one, whatever the status.
+*documented: `lib/precheck-gate.ts` at `265d17b`; that refusal was not tried*
+
 | Way of merging | Setup | Result |
 |---|---|---|
 | Control: `gh pr ready 5` | Four command hooks | **Refused** by the ready hook; the other three silent |
@@ -188,7 +196,7 @@ and no grant. *tested (client), effect checked*
   (`Bash(gh:*)`, `Bash(glab:*)`). *documented; whether a prompt would otherwise appear
   depends on the user's permission mode*
 
-### The end-of-turn detectors
+### The end-of-turn action detector
 
 `godspeed-lookback.sh` holds the list of gated actions that the action detector uses.
 *tested (script)*
@@ -300,7 +308,7 @@ A live client's first real merges should still be watched, as the method asks.
 | Configuration | Technical verdict | Why |
 |---|---|---|
 | Codex 0.172.0 `exec` | **Needs redesign, narrowly, provisional, if G3 is adopted** | The rules reach it with a setting. No kit mechanism tried or read for this meets G3. The identity guard does not count it (G4). Provisional: no agent behaviour was observed. |
-| Claude Code | **The same** | The same two gaps. *inferred from the kit's files and the script tests* |
+| Claude Code | **The same** | The same gap at G3. For G4, the guard sees another Claude Code session, but a Claude session is not told of another client's. That matters where two clients share a checkout. *inferred from the kit's files and the script tests* |
 
 - **The verdict depends on G3, which is proposed.** The method's "reminders fire" sets the
   standard for the reminders a guarantee relies on. It does not by itself require a new
