@@ -444,7 +444,7 @@ milestone, since later slices need a safe way to put the kit in front of the cli
    a client feature, so I would not do it without saying so. A profile that leaves it on
    is reported degraded. The setting closed the paths tried, not every way past a shell
    hook. Whether the kit sets it by default is the maintainer's call. **Decided,
-   2026-11-30:** the installer does not turn it off.
+   2026-11-30:** the installer does not turn it off by default.
 
 **A converter is still useful** to compare against, for finding what a new client version
 accepts. I found no need for one to move skills: a plain copy loaded the same 43.
