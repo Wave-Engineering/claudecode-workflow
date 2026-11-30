@@ -1,7 +1,10 @@
 # Portability assessment method
 
-**Version 1.0: revised from two pilots ([publishing tested code](push-gate-comparison.md)
-and [waking an idle agent](wake-up.md)). Use this version.** (#1466)
+**Version 1.1: version 1.0 was revised from two pilots
+([publishing tested code](push-gate-comparison.md) and
+[waking an idle agent](wake-up.md)). Version 1.1 adds the
+[required strength for workflow guarantees](#required-strength-for-workflow-guarantees).
+Use this version.** (#1466, #1474)
 
 ## Why
 
@@ -42,6 +45,41 @@ Verdicts are measured against these, not against what the present mechanism happ
 
 Keep the **contracts the slice depends on** (such as a server rule or a later gate) apart
 from the slice's own steps. Describe them, because the guarantee may rest on them.
+
+## Required strength for workflow guarantees
+
+Decided by the maintainer, 2026-11-29. (Version 1.1)
+
+**The workflow is not a security control. It exists to make the right thing easy and the
+wrong thing hard.** Agents are told the rules, reminded at the right times (what the hooks
+do), and trusted not to act in bad faith. Server rules and other outside controls are a
+second layer, not what a guarantee rests on.
+
+**Where authority comes from a grant, the rule has to live in the workflow** (the maintainer,
+2026-11-30), not in a forge or anything else outside the agent. An agent may have been
+granted the ability to approve its own work. A grant is the user's words, with what they
+cover and their conditions. A forge records an identity and an approval, not a grant: a rule
+requiring approval would refuse a granted merge, and a bypass for that identity would allow
+more than the grant does. A server rule fits as a second layer where a rule has no
+exceptions, such as no direct push to `main`. (The account of what a forge can express is the
+assessor's, and is *inferred*.)
+
+So the required strength of a workflow guarantee is: **the agent knows the rule, is reminded
+at the right moment, and follows it.** Assess each part:
+
+- **The rule reaches the agent,** at session start and again after a context reset.
+- **Reminders fire.** Each reminder the guarantee relies on is shown to fire on that client.
+  A reminder tuned to one model's habits may not suit another.
+- **The right path stays easy.** A reminder or gate that gets in the way of the right action
+  fails as much as one that never fires. The paired test checks both halves.
+- **The agent follows it.** A script cannot show this. Watch a new client's early work, and
+  say what was observed.
+
+**The target for another client is parity with today's setup.** Do not mark a client
+unsupported only because no server rule would stop it. A missing reminder is still stated.
+
+This covers workflow guarantees. A security matter stands on its own, such as keeping secrets
+out of a public repository.
 
 ## Client configuration
 
@@ -88,7 +126,7 @@ Where a field is the same as in an earlier step, point to that step instead of r
 | **Evidence binding** | What it attests to, with its version (such as a checkout and head commit, a thread, or one action), how long it holds, and what makes it invalid |
 | **Who produces it, who checks it** | Say whether the agent being checked can write or forge it. If the change under test can alter the check itself, the evidence counts only when changes to the check are controlled independently: who may approve the validation policy, and who may attest to its result. |
 | **Authority needed** | Who may take the action, and who may create the proof |
-| **Required strength** | What must be true for the guarantee to hold, such as "the checked agent cannot skip it" |
+| **Required strength** | What must be true for the guarantee to hold. For a workflow guarantee, see [required strength](#required-strength-for-workflow-guarantees). |
 | **Enforcement as it stands** | Server, git, client hook, or written instruction. Say how it can be bypassed. |
 | **Failure behaviour** | When the step fails or its result is unknown: block, alert and continue, or ask a person |
 | **Per configuration** | Supported, degraded (say how), or unsupported, **measured against the required strength**, including for the client the step was built on. Say whether that configuration actually enforces the step. |

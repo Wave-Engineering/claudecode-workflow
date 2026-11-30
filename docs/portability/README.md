@@ -11,6 +11,8 @@ tool. (#1466)
 | [push-gate-babelfish.md](push-gate-babelfish.md) | First assessor, on Claude Code |
 | [push-gate-semaphore.md](push-gate-semaphore.md) | Second assessor, on Codex |
 | [push-gate-comparison.md](push-gate-comparison.md) | Where they agreed, disagreed and settled |
+| **Slice S1, protected branches, release branches and tags** | |
+| [protected-refs.md](protected-refs.md) | Detailed assessment: what reminds an agent today, and server and credential options held for later |
 | **Pilot 2, waking an idle agent** | |
 | [wake-up.md](wake-up.md) | Shared contract, Claude Code, review and disagreements |
 | [wake-codex.md](wake-codex.md) | The Codex configuration, by the second assessor |
