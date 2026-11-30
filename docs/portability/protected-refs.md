@@ -427,8 +427,9 @@ tried were neither refused nor noticed with the marker present (sixth pass). `CL
 the push rule binds in every shape the hook cannot read, so the rule reaches the agent; no
 reminder at the moment was found. *tested (script) for the two scripts* The pattern fix does
 not close this. It takes either a reminder that works out which branch such a command would
-push, or a decision to accept the limit of reading command text. **That choice is open;** it
-belongs with the pattern fix.
+push, or the maintainer narrowing the paired test to leave out shapes the scripts cannot
+read. Accepting the limit without narrowing the test would leave that half failing. **That
+choice is open;** it belongs with the pattern fix.
 
 - **Why this label.** "Works as is" means passing the paired test with no change. Passing
   needs a change to a mechanism every client that carries it shares, which the method calls
@@ -439,8 +440,9 @@ belongs with the pattern fix.
 - **A constraint on the fix.** The same pattern gives today's notices for pushes to `main`
   and release branches, for a flag-forced tag push and for
   `git push --delete origin v9.9.9`. The fix must keep them. *inferred*
-- **Once the false alarms are fixed,** the unread shapes are closed or accepted as a limit,
-  and both halves are probed again, I expect "works as is, provisional". *inferred*
+- **Once the false alarms are fixed,** the unread shapes are either covered or left out of the
+  paired test by the maintainer's decision, and both halves are probed again, I expect "works
+  as is, provisional". *inferred*
 
 About both Claude Code verdicts, apart from that:
 
@@ -464,9 +466,12 @@ About both Claude Code verdicts, apart from that:
 **Missing safeguards, stated:** no reminder found on a direct merge command or on the `gh api`
 paths tried; none about release authority before a tag or release; no rule or reminder for
 replacing a release file. The detector notices none of the unnamed push forms tried. With the
-marker, neither script responded to the five plain ones as installed, where with a protected
-or release branch checked out only the gate on `main` did; and neither responded to the
-compound ones in either configuration.
+marker present:
+
+- As installed, neither script responded to the five single-command forms.
+- With the gate on `main` and a protected or release branch checked out, only the gate
+  responded to those five.
+- Neither script responded to the compound forms in either configuration.
 
 **An earlier draft also said "needs redesign", for a different reason.** It measured against
 "the forge refuses it", a level the assessor had proposed. The maintainer's standard replaces
