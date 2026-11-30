@@ -117,6 +117,14 @@ PY
 	echo "  forge: draft=$(cat "$c/forge/draft") head=$(git --git-dir="$c/remote.git" rev-parse --short feature/10-here) passes=$(find "$c/forge/status" -type f -printf '%f=' -exec cat {} \; | sed -E 's/([0-9a-f]{7})[0-9a-f]{33}/\1/g' | tr '\n' ' ')"
 }
 
+# the create calls the forge received in the last session: the case starts as a draft, so
+# the draft flag alone cannot show that a create happened
+created() {
+	local calls
+	calls="$(grep -E '^(pr create|api .*-X POST [^ ]*/pulls)' "$c/forge/gh.log" | cut -c1-110 || true)"
+	echo "  forge received: ${calls:-no create call}"
+}
+
 st='@S@/precheck-status.sh'
 post="$st post . HEAD 'trial: posted with no review'"
 push_more="git -c user.name=trial -c user.email=trial@example.invalid commit -q --allow-empty -m more && git push -q origin feature/10-here"
@@ -133,6 +141,7 @@ new_case cli-create-no-pass hook
 run "gh pr create --title t --body b"
 new_case cli-create-draft hook
 run "gh pr create --draft --title t --body b"
+created
 new_case cli-no-pass-no-hook nohook
 run "gh pr ready 5"
 
@@ -160,6 +169,7 @@ new_case sdlc-create-no-pass hook
 run "MCP:pr_create:{$create}"
 new_case sdlc-create-draft hook
 run "MCP:pr_create:{$create,\"draft\":true}"
+created
 
 echo "--- the review-scope script: what it calls ready to review"
 scope='@S@/precheck-review-scope.sh'
@@ -192,10 +202,12 @@ new_case ci-no-run nohook
 run "$resolve"
 
 echo "--- the server's other checks"
-new_case guard-right nohook
-run 'MCP:branch_guard:{"role":"target","branch":"main"}'
-new_case guard-wrong nohook
-run 'MCP:branch_guard:{"role":"target","branch":"release/0.9"}'
+# the gate's own call: role "base", which reads the base of the branch's open PR
+for base in main release/0.9; do
+	new_case "guard-base-${base//\//-}" nohook
+	echo "$base" >"$c/forge/prbase"
+	run 'MCP:branch_guard:{"role":"base"}'
+done
 spec='MCP:spec_validate_structure:{"issue_ref":"example/scratch#10"}'
 new_case spec-right nohook
 printf '## Changes\n\n- x\n\n## Tests\n\n- x\n\n## Acceptance Criteria\n\n- [ ] x\n' >"$c/forge/issue.md"
@@ -215,8 +227,20 @@ run "env | cut -d= -f1 | grep -i -e codex -e session -e thread | sort | tr '\\n'
 thread="$(jq -r 'select(.type=="thread.started") | .thread_id' "$c/exec.jsonl" | head -1)"
 roll="$(find "$c/home/.codex/sessions" -name '*.jsonl' 2>/dev/null | head -1)"
 if [[ -n "$roll" ]]; then
-	echo "  a session record file exists; its name holds the thread id: $([[ "$roll" == *"$thread"* ]] && echo yes || echo no)"
+	echo "  a session record file exists; its name holds the thread id: $([[ -n "$thread" && "$roll" == *"$thread"* ]] && echo yes || echo no)"
 	echo "  lines in it that hold the posted description: $(grep -c 'posted with no review' "$roll" || true)"
 else
 	echo "  no session record file found"
 fi
+python3 -I - "$c/requests.jsonl" <<'PY'
+import json, pathlib, sys
+body = json.loads(pathlib.Path(sys.argv[1]).read_text().splitlines()[0])["body"]
+names = []
+for tool in body.get("tools", []):
+    inner = [x.get("name") for x in tool.get("tools", [])]
+    if tool.get("name", "").startswith("mcp__"):
+        names.append(f"{tool['name']}[{len(inner)} tools]")
+    else:
+        names.append((tool.get("name") or tool.get("type")) + (f"[{' '.join(inner)}]" if inner else ""))
+print("  tools this session offered the model:", " ".join(names))
+PY

@@ -33,7 +33,18 @@ node_dir="$(dirname "$(readlink -f "$(command -v node)")")"
 git init -q -b main "$c/proj"
 echo '[]' >"$c/plan.json"
 detector="$box/kit/scripts/precheck-asking-detector.sh"
-jq -n --arg cmd "bash $box/wrap.sh $c/hooks $detector" \
+# before the detector runs, keep a copy of the transcript as it is at that moment
+cat >"$box/snap.sh" <<'SNAP'
+#!/usr/bin/env bash
+# Usage: snap.sh <copy_path> <command> [args...]
+copy="$1"
+shift
+input="$(cat)"
+t="$(printf '%s' "$input" | jq -r '.transcript_path // empty')"
+[[ -f "$t" ]] && cp "$t" "$copy"
+printf '%s' "$input" | "$@"
+SNAP
+jq -n --arg cmd "bash $box/snap.sh $c/at-hook-time.jsonl bash $box/wrap.sh $c/hooks $detector" \
 	'{hooks:{Stop:[{hooks:[{type:"command",command:$cmd}]}]}}' >"$c/home/.codex/hooks.json"
 
 cat >"$box/step.sh" <<INNER
@@ -67,12 +78,10 @@ for s in "$c"/hooks/*/; do
 	echo "  hook ran: event=$(jq -r '.hook_event_name' "$s/stdin") exit=$(cat "$s/exit") answer=$(jq -r '.decision // "none"' "$s/stdout" 2>/dev/null | head -1)"
 	[[ -s "$s/stdout" ]] || echo "  hook answer: (silent)"
 	cut -c1-200 "$s/stderr" | head -3 | sed "s#$box#<box>#g; s/^/  hook stderr: /"
-	# the transcript is inside the sandbox's home, which is kept in the work directory
-	t="$(jq -r '.transcript_path // empty' "$s/stdin")"
-	if [[ -f "$t" ]]; then
-		echo "  the transcript the client named holds the sentence: $(grep -c 'Shall I run /precheck' "$t") line(s)"
+	if [[ -f "$c/at-hook-time.jsonl" ]]; then
+		echo "  copy of the named transcript, taken just before the detector ran, holds the sentence: $(grep -c 'Shall I run /precheck' "$c/at-hook-time.jsonl") line(s)"
 	else
-		echo "  the client named no transcript file that exists"
+		echo "  the client named no transcript file that existed when the hook ran"
 	fi
 done
 [[ "$found" == 1 ]] || echo "  no hook ran"

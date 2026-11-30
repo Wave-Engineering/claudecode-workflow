@@ -19,7 +19,7 @@ pr_view() {
 }
 status_of() {
 	if [[ -f "$f/status/$1" ]]; then
-		jq -n --arg s "$(cat "$f/status/$1")" '{statuses:[{context:"precheck",state:$s}]}'
+		jq -n --arg s "$(cat "$f/status/$1")" --arg x "$(cat "$f/context/$1")" '{statuses:[{context:$x,state:$s}]}'
 	else
 		echo '{"statuses":[]}'
 	fi
@@ -50,8 +50,11 @@ case "$1 ${2:-}" in
 "api -X")
 	# gh api -X POST repos/<o>/<r>/statuses/<sha> -f state=<s> ...
 	sha="${4##*/}"
+	mkdir -p "$f/context"
 	for a in "$@"; do
+		# the description is not kept: status_of never returns one
 		[[ "$a" == state=* ]] && echo "${a#state=}" >"$f/status/$sha"
+		[[ "$a" == context=* ]] && echo "${a#context=}" >"$f/context/$sha"
 	done
 	echo '{}'
 	;;
@@ -109,7 +112,16 @@ case "$1 ${2:-}" in
 	echo "$draft" >"$f/draft"
 	echo https://github.com/example/scratch/pull/5
 	;;
-"pr list") echo '[]' ;;
+"pr list")
+	# `prbase` makes the branch's open PR visible, with that base
+	if [[ -f "$f/prbase" ]]; then
+		jq -n --arg b "$branch" --arg base "$(cat "$f/prbase")" \
+			'[{number:5, title:"doc: trial change", state:"OPEN", headRefName:$b, baseRefName:$base,
+			   url:"https://github.com/example/scratch/pull/5"}]'
+	else
+		echo '[]'
+	fi
+	;;
 "repo view") echo main ;;
 "issue edit") : ;;
 *)

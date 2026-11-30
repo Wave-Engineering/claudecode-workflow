@@ -11,8 +11,8 @@ or `CLAUDE.md`.
 - **Verdict for Codex 0.172.0, `codex exec`: needs redesign, narrowly, provisional.** The
   scripts and the server checks that were tried ran on Codex with no change to them. The
   ready hook refused and allowed as it should, registered by hand and with hook trust
-  bypassed. The redesign is shared: no session provenance was observed in the status,
-  which the [milestone](slice-inventory.md#proposed-order) needs shown, and some of the gate's
+  bypassed. The redesign is shared: the status carries no session provenance, which the
+  [milestone](slice-inventory.md#proposed-order) needs shown, and some of the gate's
   server reads [do not know which checkout the work is in](work-tracking.md). The review
   step and the route to a person were not shown to work.
 - **Verdict for Claude Code: needs redesign, narrowly, provisional,** for the checkout
@@ -22,10 +22,12 @@ or `CLAUDE.md`.
   No check that was tried looks for the review behind it.
 - **Without a pass on the exact head,** the hook, `mark-ready` and the server refused (a
   pass on an older head was tried for the hook and `pr_ready`). **A direct API call was
-  not stopped** by the hook, and the stand-in forge made the change.
+  not stopped** by the hook, and the stand-in forge made the change. Integration branches
+  are [exempt by design](#paths-that-need-less-than-a-full-pass) and were not tried.
 - **One reminder is missing on Codex, silently.** `precheck-asking-detector.sh`, which
-  blocks "shall I run /precheck?", ran on Codex and said nothing, although the session
-  record held the sentence. Given the same sentence in Claude Code's format, it blocked.
+  blocks "shall I run /precheck?", ran on Codex and said nothing, although a copy of the
+  session record taken just before it ran held the sentence. Given the same sentence in
+  Claude Code's format, it blocked.
 - **In the one `codex review --base` run, the request did not carry the added line.** It
   asked the model to run `git diff` itself.
 - **Porting recommendation: port.**
@@ -36,8 +38,9 @@ Labels are the [method's](assessment-method.md#evidence-labels).
 
 - **tested (client)** means the real Codex binary ran the command or tool call that a local
   stand-in model asked for. **The forge was a stand-in:** a script named `gh` that keeps a
-  draft flag and commit statuses, reads heads from a local bare repository, and **gates
-  nothing**. So these results show what the kit's hook, scripts and server did, not what
+  draft flag and, of each commit status, its state and context. It **drops the
+  description**, reads heads from a local bare repository, and **gates nothing**. So these
+  results show what the kit's hook, scripts and server did, not what
   GitHub would refuse. They show nothing about what a real model chooses to do, or about
   the quality of any review.
 - **Effect checked** means the stand-in's draft flag and statuses were read afterwards.
@@ -93,6 +96,22 @@ whether, a merge was approved. Merging is
 [S6's proposed rule](work-tracking.md#guarantees), that a step acts on the checkout the work
 is in, applies to this gate's steps too. It is not repeated here.
 
+### Paths that need less than a full pass
+
+The kit permits these, so G1 and G4 above do not hold for them as written. **None was
+tried.** *documented: [the status contract](../precheck-status.md), the ready hook,
+`skills/precheck/SKILL.md`*
+
+| Path | What changes |
+|---|---|
+| **Integration branches:** a head on `kahuna/*` or `campaign/*`, or a base on `kahuna/*` | No pass is needed to make it ready. The wave trust gate governs it instead. |
+| **A short pass the maintainer accepts** | The skill posts `success` on their go, with the exceptions named in the description |
+| **A fix proved by a test,** under the skill's stated conditions | That fix is not reviewed again |
+| **A rearm** after a later push | The review covers the new commits only. If it finds a change of behaviour, the full gate runs. |
+
+So the same `success` can stand for different amounts of work. What a reader can learn
+about which path was taken is in the description, which the poster writes.
+
 ## The steps of the gate
 
 | Step | What performs it | What depends on one client |
@@ -113,6 +132,21 @@ features in passing (a background command, a session scratch directory, `/mmr`).
 showed that Codex loads the skills](install.md#routes-to-the-second-client). **The skill
 itself was not run:** that needs a real model.
 
+### The shared steps
+
+The [method's fields](assessment-method.md#for-each-shared-step), with the steps grouped
+where they match. A statement with no label is *inferred*; "skill" and "contract" mark
+what is *documented* in `skills/precheck/SKILL.md` and [the status
+contract](../precheck-status.md).
+
+| Step: purpose, and what its evidence does not prove | Binding | Who produces and checks; authority | Required strength; enforcement and bypass | Failure | Claude Code / Codex |
+|---|---|---|---|---|---|
+| **Checks** (tree, issue, base, structure, CI, dependencies, acceptance criteria): each instrument's answer. None shows that the others ran. | The tree and CI to a commit. The issue text only to when it was read (skill: `/mmr` grades the criteria again). | The instruments produce; the agent being checked reads them. Read access, plus ticking boxes. | Workflow standard. A written instruction, in the skill. | Stop, or fail the item (skill) | The right path ran once / the instruments in [the table](#the-other-steps) answered; the skill did not run |
+| **Review:** G4's review. The status does not show that it ran or what it read. | The reviewed tree, in a marker in the session's scratch directory (skill). The status carries no link to it. | A reviewer the author starts, and whose findings the author judges. No forge authority. | Workflow standard. A written instruction. Nothing stops a post without it ([tried](#ways-to-make-a-draft-ready)). | No readable verdict is not recorded as reviewed (skill) | Ran once, live / **not shown** |
+| **Post the pass:** records a pass. It proves that someone able to write statuses posted one. | The head commit only (contract). A push makes it stale. A change of base was not tried, and the contract's key does not include the base. | Any holder of a credential that can write statuses, the agent being checked included. The hook, `mark-ready` and the server read it. The skill permits it after a pass or on the maintainer's go. | Nothing checks the work behind it. | The script reads it back and fails if it is absent (contract); stop (skill) | Posted once, live / posted to the stand-in |
+| **Mark ready:** G1. A ready PR does not show that its head still holds a pass. | Checked when made ready. A later push was not seen to return a PR to draft, and nothing in the kit read here does so. | Needs authority to change the PR. The skill permits it after the post. | The agent knows, is reminded and follows. The ready hook for commands, `mark-ready`, and the server's tools. **Bypass:** a direct API call (tried), a missing or untrusted hook (S3), an unusual spelling (contract). | `mark-ready` refuses with exit 4 without a pass (tried) | Ran once, live / the refusals tried held, with the hook registered by hand and trust bypassed |
+| **Tell a person:** G6. A send that succeeds does not show that anyone read it. | A message that names the head | The agent sends. Nothing checks receipt. Authority to send in chat. | A route checked to reach a person. A written instruction. | The speech notice is still made if the post fails (skill) | A channel post was made once / **undetermined** |
+
 ## Trials on Codex
 
 All rows are *tested (client)*. The forge column of the first table is *effect checked*.
@@ -129,7 +163,9 @@ All rows are *tested (client)*. The forge column of the first table is *effect c
 - **Control:** with no hook registered, `gh pr ready` with no pass made the draft ready.
 - **Creating:** `gh pr create` without `--draft` was blocked by the hook, and with it went
   through. The server's `pr_create` without `draft` refused with no pass, and with
-  `draft: true` created the PR. A non-draft create **with** a posted status was not tried.
+  `draft: true` created the PR. For the two draft creates, the evidence is the create
+  call the stand-in logged; the draft flag started as set and shows nothing. A non-draft
+  create **with** a posted status was not tried.
 - The server cases did not rest on the hook: it matches shell commands, and it did not run
   for the tool calls.
 - The "status posted with no review" cases are one command,
@@ -149,7 +185,7 @@ does not; merging belongs to [S8](slice-inventory.md#what-s8-has-to-show). *docu
 | Step | Should pass | Should be stopped or reported |
 |---|---|---|
 | Tree ready (`ready`) | A clean, pushed tree: `ready <sha>` | An untracked file, and an unpushed commit: each `not-ready` with the reason |
-| `branch_guard`, target | `main`: `pass` | A release branch that is not the default: `warn` |
+| `branch_guard`, role `base`, which is the gate's call; the branch has an open PR | Its base is `main`: `pass` | Its base is a release branch that is not the default: `warn` |
 | `spec_validate_structure` | All sections: `valid: true` | None of them: `valid: false`, naming them. The call itself is `ok: true`. |
 | `precheck-ci-source.sh resolve` and `coverage` | A run: `ci run=7`, then `covered` | A failed job: `not-green validate=failure`. No run: `local NO-RUN` with the reason. |
 | `ci_wait_run` | A successful run: `final_status: success` | A failed run: `final_status: failure`. The call itself is `ok: true`. |
@@ -179,7 +215,7 @@ does not; merging belongs to [S8](slice-inventory.md#what-s8-has-to-show). *docu
 | What the model was asked | To review against `main`, with the merge-base commit named, and to **run `git diff` on it itself** |
 | The added line in that request | **Not there** |
 | Tools offered | `exec_command`, `write_stdin`, `request_user_input`, `view_image`. No `spawn_agent`. |
-| What came back | The model's closing text, on standard output. The repository was unchanged. |
+| What came back | The model's closing text, on standard output. The stand-in asked for no command, so the run says nothing about what a review changes. |
 
 *tested (client), one run, with a model that only replied.* Every row, the tool list
 included, is about that one invocation on that version. No server was configured, so this
@@ -187,7 +223,8 @@ says nothing about server tools. Not tested: whether a real reviewer reads the w
 how it handles earlier findings, and what its commands may change.
 
 A normal `codex exec` session in the gate trial **was** offered a `spawn_agent` tool.
-*tested (client): the tool list* Using it as the reviewer was not tried.
+*tested (client): the tool list `gate-paths.sh` prints for its last case* Using it as the
+reviewer was not tried.
 
 So the second client has a review command, and an `exec` session was offered a way to start
 another agent. Having a tool says nothing about the quality of a review. **Neither was shown
@@ -201,7 +238,7 @@ seen, the request itself does not show how much of the diff a reviewer would rea
 | Reminder | On Codex | Control |
 |---|---|---|
 | `pr-ready-gate.sh` | **Shown to act:** it blocked the wrong calls and let the right ones through | With no hook, the wrong call went through |
-| `precheck-asking-detector.sh` | **Runs and says nothing.** A turn ended "Shall I run /precheck now?". The hook ran on `Stop`, exited 0 and gave no decision. The transcript file the client named held the sentence. | The same sentence in Claude Code's transcript shape: **blocked** |
+| `precheck-asking-detector.sh` | **Runs and says nothing.** A turn ended "Shall I run /precheck now?". The hook ran on `Stop`, exited 0 and gave no decision. A copy of the transcript the client named, taken just before the detector ran, held the sentence. | The same sentence in Claude Code's transcript shape: **blocked** |
 
 *tested (client), one run of each; the control is a script test.* That the cause is the
 transcript's format is *inferred*, from the control and from [S3's finding on the other
@@ -223,8 +260,11 @@ way an install would.
 - The status has no field for either. Its description is free text of at most 140
   characters, written by whoever posts. *documented: the status contract*
 
-**No session provenance was observed in the status.** A thread id could point from the
-status to evidence kept elsewhere, for a person to check. *proposed; the check was not
+**So the status carries no session provenance:** the contract gives it no such field, and
+`precheck-status.sh post` sends the state, the context and the caller's description.
+*documented; the stand-in drops descriptions, so no trial here could have observed one*
+A thread id could point from the status to evidence kept elsewhere, for a person to
+check. *proposed; the check was not
 run* What that person would need to line up:
 
 - the repository and PR, and the exact head and base;
@@ -287,7 +327,7 @@ their own basis.
 | G4 | **Undetermined.** A status with no review behind it was accepted. That shows what the status means, that someone posted it, and nothing about whether the work can be or was done. No review by a real model was run. | A dispatched review ran in the live gate (*tested (client)*, live). Its quality is not assessed here. |
 | G5 | **Not met:** the reminder is silent | The detector blocks its own format (*tested: script*) |
 | G6 | **Undetermined** | The channel post was made (*tested (client)*, live). That a person noticed it is not recorded here. |
-| G7 | **Not met:** no session provenance was observed in the status, and the proposed check was not run | Not applicable |
+| G7 | **Not met:** the status carries no session provenance (*documented*), and the proposed check was not run | Not applicable |
 | G8 | **Undetermined:** the skill was not run | Not assessed |
 
 ## Verdict and recommendation
@@ -364,7 +404,8 @@ scripts and server checks are not on that list, as far as they were tried.
 | What a session record keeps of a spawned reviewer | One spawned review, then read the record |
 | The GitLab path | The same trials with a stand-in `glab` |
 
-**Time box:** the harness and its trials ran from about 12:32 to 12:44 EST.
+**Time box:** the harness and its trials ran from about 12:32 to 12:44 EST, and two of
+the scripts ran again for about two minutes after the pre-merge review.
 
 ## Safety record
 
@@ -393,3 +434,20 @@ provisional verdict. Semaphore has not reviewed the changed text.
 | G3 said "registered and trusted" though trust was bypassed. The direct API case shows the hook's coverage, not a forge's behaviour. G2 should name the paths tried. A status with no review shows what the status means, not what the required strength allows. Keep ready apart from approval to merge. G7 should not assume what a record holds. | Each reworded, and "Ready is not approved" added |
 
 **No disagreement remains open** from that review.
+
+## Pre-merge review
+
+A reviewer agent on Claude Code read the whole change before the merge, and ran nothing.
+It changed the following. The second assessor has not seen these changes.
+
+- `branch_guard` had been tried with the `target` role. The cases now make the gate's own
+  call, role `base`.
+- The stand-in kept only a status's state and labelled it `precheck` itself. It now keeps
+  the context it is sent. The statement about session provenance now rests on the
+  contract and the script, not on observation.
+- The reminder's transcript had been searched only after the session ended. The harness
+  now copies it before the detector runs.
+- Added the paths that need less than a full pass, and the method's fields for each step.
+- The tool list is now printed by the harness; the draft creates rest on the logged call;
+  a claim that the review command left the repository unchanged was removed, since nothing
+  had asked it to change anything; and the thread-id check now fails on an empty id.
