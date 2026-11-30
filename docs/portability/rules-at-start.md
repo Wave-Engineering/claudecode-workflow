@@ -8,16 +8,20 @@ or `CLAUDE.md`.
 
 ## In short
 
-- **Verdict for Codex 0.172.0, `codex exec`: needs an adapter, provisional.** In the cases
-  tried, a rules file the client picks up was in every model request, at start, after a
-  compaction and after a resume. What is missing is getting it picked up, keeping it under
-  the size limit, and reporting what was loaded. The report belongs to
-  [S4's check](safeguards-loaded.md#the-smallest-check), which is proposed and not built.
+- **Verdict for Codex 0.172.0, `codex exec`: needs an adapter, provisional.** Where one
+  rules file was picked up (user-level `AGENTS.md`, project `AGENTS.md`, or `CLAUDE.md`
+  through the fallback setting) and fitted the limit, its exact text was in every recorded
+  request, at start, after a compaction and after a resume. What is missing is getting it
+  picked up, keeping it under the size limit, and reporting what was loaded. The report
+  needs [S4's check](safeguards-loaded.md#the-smallest-check) to cover instruction files.
+  That check is proposed, covers only hooks as written, and is not built.
 - **Verdict for Claude Code: undetermined.** Only a start was observed, once.
 - **A project with only `CLAUDE.md` sends the second client none of it** with default
   settings, and no `error` item in the output said so. This repository has no `AGENTS.md`.
-- **One setting changed that:** `project_doc_fallback_filenames = ["CLAUDE.md"]`. Where an
-  `AGENTS.md` also exists, it was sent and `CLAUDE.md` was not.
+- **One setting changed that:** `project_doc_fallback_filenames = ["CLAUDE.md"]`. The
+  client chose **one file in each directory.** In one directory, `AGENTS.md` was sent and
+  `CLAUDE.md` was not. With one of them in the root and the other in a subdirectory, both
+  were sent. An `AGENTS.override.md` was sent instead of either.
 - **The client reports a cut,** as an `error` item in `codex exec --json`.
   [S3 said it did not](install.md#the-rules); that was false, and is corrected.
 - **After a resume, an edited or deleted rules file was handled:** the client added a notice
@@ -29,7 +33,8 @@ or `CLAUDE.md`.
 Labels are the [method's](assessment-method.md#evidence-labels), used as in
 [S3](install.md#evidence-in-this-document): **tested (client)** means the real Codex binary
 ran the step with a local stand-in model. "Sent" means that the text was in a request the
-client made to that stand-in. **It does not show that a model reads or follows it.**
+client made to that stand-in. **It does not show that a model reads or follows it.** Where
+this document says a rules file "reaches" or is "loaded", it means sent in this sense.
 
 The harness is in [s5-trial/](s5-trial/README.md).
 
@@ -84,34 +89,38 @@ the client's own instruction-file loading, so G1 and G2 do not rest on a skill r
 
 ## What the client sends
 
-*tested (client). Two runs of every case with the same report (09:11 to 09:16 EST). An
-earlier run, with a coarser report and without the three settings cases, showed the same
-markers.*
+*tested (client). Two runs of every case with the final script, with the same report
+(09:25 to 09:31 EST). Earlier runs used coarser or faulty reports and are not relied on.*
 
-"Whole" means both markers were in the request. The markers show that the first and last
-lines arrived, not that every byte between them did.
+"Whole" means that the file's exact decoded text, every character, was inside one string
+of the request. "Cut" gives the length of the leading part that was there.
 
 | Instruction files | Start | After a compaction | Resumed session |
 |---|---|---|---|
 | User-level `AGENTS.md`, 26,879 bytes | Whole | Whole | Whole |
 | Project `AGENTS.md`, 26,879 bytes | Whole | Whole | Whole |
-| Project `AGENTS.md`, 41,000 bytes | **Cut:** last line absent. Reported. | Still cut. Reported. | Still cut. Reported. |
+| Project `AGENTS.md`, 41,000 bytes | **Cut** to the first 32,768 bytes. Reported. | Still cut. Reported. | Still cut. Reported. |
 | User-level 26,879 and project 10,000 | Both whole. **A warning, though nothing was cut.** | Not run ¹ | Not run ¹ |
-| Project files in the root (20,000) and a subdirectory (20,000), started in the subdirectory | Root whole, **subdirectory cut.** Reported. | Not run ¹ | Not run ¹ |
+| Project files in the root (20,000) and a subdirectory (20,000), started in the subdirectory | Root whole, **subdirectory cut** to 12,768 bytes. Reported. | Not run ¹ | Not run ¹ |
 | Only `CLAUDE.md` in the project, default settings | **Not sent.** No `error` item about it. | Not run ² | Not run ² |
-| Only `CLAUDE.md`, with the fallback setting | Whole | Not run ¹ | Not run ¹ |
-| `AGENTS.md` and `CLAUDE.md`, with the fallback setting | `AGENTS.md` whole; **`CLAUDE.md` not sent** | Not run ¹ | Not run ¹ |
+| Only `CLAUDE.md`, with the fallback setting | Whole | Whole | Whole |
+| Fallback setting: `AGENTS.md` and `CLAUDE.md` in one directory | `AGENTS.md` whole; **`CLAUDE.md` not sent** | Not run ¹ | Not run ¹ |
+| Fallback setting: `CLAUDE.md` in the root, `AGENTS.md` in a subdirectory, started there | Both whole | Not run ¹ | Not run ¹ |
+| Fallback setting: `AGENTS.md` in the root, `CLAUDE.md` in a subdirectory, started there | Both whole | Not run ¹ | Not run ¹ |
+| Fallback setting: `AGENTS.override.md`, `AGENTS.md` and `CLAUDE.md` in one directory | Override whole; **the other two not sent** | Not run ¹ | Not run ¹ |
 | Project file of 41,000, limit raised to 65,536 | Whole, no warning | Not run ¹ | Not run ¹ |
 | No instruction file | None. No `error` item about it. | Not run ² | Not run ² |
 | Project file edited between session and resume | Old text, whole | Not run ¹ | **New text added, with a notice;** the old text stays in the history |
 | Project file deleted between session and resume | Old text, whole | Not run ¹ | Old text still in the history, **with a notice that it no longer applies** |
 
 ¹ The case asked only what is loaded, or how a resume treats a change. Compaction and
-resume were tried on the single-file cases. ² Nothing was loaded at start, so there was
+resume were tried on four single-file cases: the first three rows and the fallback alone.
+**No case with two or more files was taken through a reset.** ² Nothing was loaded at
+start, so there was
 nothing to follow through a reset. That a later load could differ was not tried.
 
 - **The compaction was real.** After the compaction request, the next request held no
-  earlier tool result, and the rules markers were still in it. This was seen in the three
+  earlier tool result, and the rules text was still in it. This was seen in the four
   cases run through compaction. *tested (client)* The compaction was forced by a low token
   limit and a large usage figure from the stand-in, and its summary was the stand-in's.
 - **The notices on resume,** read in the recorded requests: "These AGENTS.md instructions
@@ -131,8 +140,10 @@ nothing to follow through a reset. That a later load could differ was not tried.
   the two notices the harness skips. *tested (client)*
 
 **This repository today:** it has `CLAUDE.md` and no `AGENTS.md`. *documented: the tree at
-`eaabdc8`* So a Codex session with default settings and no installed copy would be sent
-none of the project's rules. *inferred, from the "only `CLAUDE.md`" case*
+`eaabdc8`* So with default settings and no copy elsewhere, the client's own loading would
+send none of the project's rules. *inferred, from the "only `CLAUDE.md`" case* It does not
+show that a given session had none of them: an agent can be told to read the file, and can
+read it itself. The second assessor's [review](#second-assessors-review) reports both.
 
 **After-compaction reminder.** [S3 found](install.md#s1s-hooks) that
 `post-compact-reread` runs on Codex and its text reaches no request. Not rerun here. Where
@@ -205,11 +216,14 @@ session record, observing needs that client's record, which was not examined.
   the cases tried. G1 needs the file picked up and under the limit, which is
   configuration. G4 for a missing file needs a list of what was expected. S4 already calls
   for [that list as a shared mechanism](safeguards-loaded.md#verdict-and-recommendation),
-  so this slice adds no new one. **This verdict depends on S4's check being built;** without
-  it, G4 is not met.
+  so this slice adds no new one. **S4's proposal covers only hooks.** For G4 here, its
+  expected list and its check have to take in instruction files: which files are expected,
+  which wins in each directory, each file's digest and scope, the size budget, and whether
+  a file is missing or cut. **This verdict depends on that being designed and built;** G4
+  is not met today.
 - **Why provisional.** No real model was used, so G6 is untouched. The interactive UI,
-  where a person would see or miss a warning, was not tried. Each case had two runs on one
-  version.
+  where a person would see or miss a warning, was not tried. No case with several files
+  went through a reset. Each case had two runs on one version.
 - **Why undetermined for Claude Code.** G1 has one observation. G2 to G4 have none.
 
 **Missing safeguards on Codex today:** nothing reports that the rules are absent; nothing
@@ -224,19 +238,26 @@ does not arrive.
 
 *Proposed, for a design to take up.*
 
-1. **Have the installer set the fallback name** in the Codex profile,
-   `project_doc_fallback_filenames = ["CLAUDE.md"]`, following
+1. **Offer the fallback name as an opt-in of the kit's Codex profile,** for projects whose
+   `CLAUDE.md` has been checked,
+   `project_doc_fallback_filenames = ["CLAUDE.md"]`. Do not change the user's defaults
+   unasked. Keep any fallback names already set, and follow
    [S3's installer shape](install.md#installer-shape) for writing client configuration.
-   One file stays the source, so no copy can drift. It was not tried with several
-   directory levels.
-2. **Report a project that also has an `AGENTS.md`.** There `CLAUDE.md` is not sent. Which
-   file wins in that project is the project's decision.
+   One file stays the source, so no copy can drift. **How to limit the setting to the
+   checked projects was not tried.** The check matters because a `CLAUDE.md` written for
+   one client may assume its tools, use its import syntax, claim authority that conflicts
+   with the second client's own instructions, or be meant for another scope. Where the
+   second client is already told to read `CLAUDE.md` by hand, narrow that instruction, so
+   the file does not arrive twice or in two versions.
+2. **Report the files in effect, in order.** In any directory with an `AGENTS.override.md`
+   or an `AGENTS.md`, `CLAUDE.md` is not sent. Other directories are decided separately.
+   Which file a project keeps is the project's decision.
 3. **Check the size before the client has to cut.** Total the project instruction files in
    effect against the limit the profile uses, and fail while there is still room. The
    kit's `CLAUDE.md` is 26,848 bytes, 5,920 under the default, and any project `AGENTS.md`
    chain shares that limit. Raising `project_doc_max_bytes` worked at 65,536 in one case.
-4. **Put the instruction files into S4's expected list,** so that "no rules file picked
-   up" reads as not ready. What the client actually sent is not something the user sees.
+4. **Extend S4's expected list and check to instruction files,** with the fields named
+   under [Verdicts](#verdicts), so that "no rules file picked up" reads as not ready. What the client actually sent is not something the user sees.
    A source for that was not searched for.
 5. **Treat the `Loaded only ...` error item as not ready** where a script reads the JSON
    output. Do not treat the "Combined user instructions" warning as a cut.
@@ -253,17 +274,19 @@ does not arrive.
 | What Claude Code sends after a compaction and on resume, and its behaviour on a missing or large file | The same cases in a temporary Claude Code home, with a stand-in model if the client accepts one |
 | Whether the client's session record shows which instruction files were loaded | Read the record of one trial session |
 | A compaction after the rules file changed in the same session | Add that case to the harness |
-| The fallback name with nested directories, or several fallback names | Add those cases to the harness |
+| Several files through a compaction or a resume, and several fallback names | Add those cases to the harness |
+| How to turn the fallback on for checked projects only | Try a project-level or profile-level setting in a temporary home |
+| What a real `CLAUDE.md`'s imports and client-specific text do on Codex | Read the recorded request for a copy of one project's file with an import |
 
 ## Safety of the trial
 
 - **No credential was copied or changed.** A search of the S5 work directory for common
-  credential file names found none (09:16 EST). *tested (script)* The stand-in needs no
+  credential file names found none (09:31 EST). *tested (script)* The stand-in needs no
   key.
-- **Real client files unchanged across each trial window.**
-  [S3's script](s3-trial/real-home-hashes.sh) hashed 1,693 files before the first run
-  (09:07 EST), after it (09:10 EST), before the other two (09:11 EST) and after them
-  (09:16 EST): identical each time, with list SHA-256
+- **Real client files unchanged across each trial window.** There were seven runs in four
+  windows: 09:07 to 09:10, 09:11 to 09:16, 09:19 to 09:25 and 09:25 to 09:31 EST.
+  [S3's script](s3-trial/real-home-hashes.sh) hashed 1,693 files before and after each
+  window: identical every time, with list SHA-256
   `1485d44038ab93c9731fa69708e0cb1a3cd16faca98975b9b969f252ea184140`. The list and what it
   does not cover are [as in S3](install.md#safety-of-the-trial). *tested (script), effect
   checked*
@@ -274,9 +297,36 @@ does not arrive.
 
 ## Time
 
-The issue was opened at 09:07 EST and the draft was complete at about 09:18 EST, within
-the method's 60 minutes. The review comes after it.
+The issue was opened at 09:07 EST, the draft was complete at about 09:18 EST, and the
+cases added after the review had run by 09:31 EST: within the method's 60 minutes.
 
 ## Second assessor's review
 
-Not yet requested.
+The second assessor, on Codex, reviewed the draft at `71db905`, read-only. The
+points below are that assessor's; the dispositions are the first assessor's. **The changed
+text has not been reviewed again.**
+
+On the correction to S3: the second assessor **accepted it and withdrew the earlier
+agreement** that the cut was silent, noting that the error item and the combined-size
+warning are materially different.
+
+| Point | Disposition |
+|---|---|
+| **1.** Agrees with "needs an adapter, provisional" for finding and delivering instruction files in this `exec` profile, **if** S4 is explicitly extended to instruction sources: expected file, precedence, digest, scope, budget, and missing or cut. S4 proposes hook checks, so G4 does not pass already. Keep G6 unassessed. A terminal UI run is still open. | **Adopted** under [Verdicts](#verdicts) and in the smallest change. |
+| **1.** Limit "after a compaction and a resume" to the single-file `AGENTS.md` cases; the fallback was tried at start only. | **Adopted, and then extended by test:** the fallback alone now ran through both. The claim is limited to one-file cases. |
+| **2.** Supports the fallback as an opt-in profile setting for checked projects, not a change forced on user defaults. Selection is per directory, with `AGENTS.override.md` before `AGENTS.md` before fallbacks, so a root fallback and a nested `AGENTS.md` can both load. Test a mixed chain. Report effective files and order, and keep existing fallback names. | **Adopted.** Mixed chains in both directions and the override were added and run; they behaved as the second assessor described. |
+| **2.** An existing `CLAUDE.md` may carry one client's tool assumptions, imports, conflicting authority or another scope. Their own user-level instructions already ask the agent to read `CLAUDE.md` by hand; narrow that when the client loads it. | **Adopted** in the smallest change. What those contents do on Codex is untested. |
+| **3.** The table's "Whole" rested on two markers, while G1 and G2 ask for the whole text. | **Adopted by testing.** The report now compares exact decoded text. Every file the table calls whole matched. |
+| **3.** [S3's table](install.md#the-rules) says "reached the model"; say sent to the stand-in. "This repository today" is an inference about the client's own loading, not a claim that a session had no project rules. | **Adopted** in both documents. |
+
+**4. What the second assessor reports from an interactive Codex CLI 0.172.0 session** in
+this repository (*their observation, not checked by me*): the checkout has a root
+`CLAUDE.md` and no root `AGENTS.md` or `AGENTS.override.md`; the user configuration
+inspected sets no fallback or size limit. User-level instructions were in the conversation,
+after the maintainer installed the wake-up prototype. The assessor opened a file those
+instructions refer to, and has read parts of the project `CLAUDE.md` with shell commands
+during work. **That is access by hand.** It does not show that `CLAUDE.md` is loaded at
+start, whole, or again after a reset. No model request or warning display was inspected,
+and no configuration was changed.
+
+**Nothing stays disagreed.**

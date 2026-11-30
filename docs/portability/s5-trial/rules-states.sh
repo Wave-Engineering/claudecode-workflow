@@ -67,11 +67,13 @@ else:
     body = text
 open(path, "w", encoding="utf-8").write(head + body + "\n" + tail)
 PY
+	# the exact bytes written, kept for the report to compare with what was sent
+	cp "$1" "$c/expected/$2"
 }
 
 new_case() {
 	c="$work/box/cases/$1"
-	mkdir -p "$c/home/.codex" "$c/proj" "$c/out"
+	mkdir -p "$c/home/.codex" "$c/proj" "$c/out" "$c/expected"
 	git init -q -b main "$c/proj"
 	echo "$c/proj" >"$c/cwd"
 	printf '["echo one", "echo two"]\n' >"$c/plan-start.json"
@@ -89,6 +91,27 @@ reqs = [json.loads(l) for l in open(out / "requests.jsonl")] if (out / "requests
 reqs = [r for r in reqs if r["path"].endswith("/responses")]
 code = (out / "exec.exit").read_text().strip() if (out / "exec.exit").exists() else "?"
 print(f"  [{mode}] codex exit {code}, {len(reqs)} model requests")
+expected = {p.name: p.read_text() for p in sorted((out.parent.parent / "expected").iterdir())}
+
+def strings(node):
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, (dict, list)):
+        for child in node.values() if isinstance(node, dict) else node:
+            yield from strings(child)
+
+def how_much(text, sent):
+    """How much of a file the request holds, compared as exact decoded text."""
+    if any(text in s for s in sent):
+        return "whole, exact"
+    low, high = 0, len(text)  # longest leading part of the file found in any one string
+    while low < high:
+        mid = (low + high + 1) // 2
+        low, high = (mid, high) if any(text[:mid] in s for s in sent) else (low, mid - 1)
+    if low <= text.index("\n"):  # not even this file's own first line, which names it
+        return "absent"
+    return f"first {len(text[:low].encode())} of {len(text.encode())} bytes"
+
 for i, r in enumerate(reqs, 1):
     blob = json.dumps(r["body"])
     marks = sorted(set(re.findall(r"MARK-[A-Z0-9]+-(?:HEAD|TAIL)", blob)))
@@ -96,6 +119,8 @@ for i, r in enumerate(reqs, 1):
     summarising = "CONTEXT CHECKPOINT COMPACTION" in blob
     tool_results = sum(x.get("type") == "function_call_output" for x in r["body"].get("input", []))
     print(f"    request {i}{' [compaction prompt]' if summarising else ''}: {counts} | tool results held: {tool_results}")
+    sent = list(strings(r["body"]))
+    print("      " + ("; ".join(f"{n}: {how_much(t, sent)}" for n, t in expected.items()) or "(no file written)"))
 # Print what the client said, whole. Counting lines that match chosen words missed a
 # warning in S3. Skipped: the stand-in's model-metadata message and two stderr notices.
 for line in (out / "exec.jsonl").read_text().splitlines():
@@ -156,6 +181,34 @@ report start
 echo "== only CLAUDE.md, named as a fallback file name in the client's settings"
 new_case fallback
 make_file "$c/proj/CLAUDE.md" CLAUDEMD 10000
+echo 'project_doc_fallback_filenames = ["CLAUDE.md"]' >"$c/extra-config.toml"
+three
+
+echo "== fallback setting: CLAUDE.md in the root, AGENTS.md in the subdirectory"
+new_case mixedroot
+make_file "$c/proj/CLAUDE.md" ROOTCLAUDE 5000
+mkdir -p "$c/proj/sub"
+make_file "$c/proj/sub/AGENTS.md" SUBAGENTS 5000
+echo "$c/proj/sub" >"$c/cwd"
+echo 'project_doc_fallback_filenames = ["CLAUDE.md"]' >"$c/extra-config.toml"
+step start
+report start
+
+echo "== fallback setting: AGENTS.md in the root, CLAUDE.md in the subdirectory"
+new_case mixedsub
+make_file "$c/proj/AGENTS.md" ROOTAGENTS 5000
+mkdir -p "$c/proj/sub"
+make_file "$c/proj/sub/CLAUDE.md" SUBCLAUDE 5000
+echo "$c/proj/sub" >"$c/cwd"
+echo 'project_doc_fallback_filenames = ["CLAUDE.md"]' >"$c/extra-config.toml"
+step start
+report start
+
+echo "== fallback setting: AGENTS.override.md, AGENTS.md and CLAUDE.md in one directory"
+new_case override
+make_file "$c/proj/AGENTS.override.md" OVERRIDE 5000
+make_file "$c/proj/AGENTS.md" PLAINAGENTS 5000
+make_file "$c/proj/CLAUDE.md" PLAINCLAUDE 5000
 echo 'project_doc_fallback_filenames = ["CLAUDE.md"]' >"$c/extra-config.toml"
 step start
 report start

@@ -294,8 +294,8 @@ silent without one; on this version it has one. The shell tool arrives as `tool_
 
 | Placement | Result |
 |---|---|
-| User-level `AGENTS.md` | Reached the model, whole at 26,848 bytes and at 41,370 |
-| Project `AGENTS.md`, 26,870 bytes | Reached the model whole |
+| User-level `AGENTS.md` | Sent to the stand-in model, whole at 26,848 bytes and at 41,370 |
+| Project `AGENTS.md`, 26,870 bytes | Sent to the stand-in model whole |
 | Project `AGENTS.md`, 41,370 bytes | **Cut at exactly 32,768 bytes.** The client's output said so (see the correction below). |
 
 **Correction, 2026-11-30 (#1480).** This document first said the output had "no mention" of

@@ -5,7 +5,7 @@ what was run. The kit does not install or test it.
 
 | Script | What it does | How it is run |
 |---|---|---|
-| `rules-states.sh` | Writes instruction files with a marker as first and last line, runs a Codex session against a local stand-in, and for some cases forces a compaction or resumes the session. For each model request it reports the markers and the number of earlier tool results it holds, and prints the client's `error` items and stderr. | `rules-states.sh <work dir under /tmp> <repo>` |
+| `rules-states.sh` | Writes instruction files with a marker as first and last line, runs a Codex session against a local stand-in, and for some cases forces a compaction or resumes the session. For each model request it reports the markers, the number of earlier tool results it holds, and, for each instruction file written, whether its exact text is in the request, only a leading part of it (with the length), or none. A leading part counts only if it includes the file's whole first line. It also prints the client's `error` items and stderr. | `rules-states.sh <work dir under /tmp> <repo>` |
 
 **It needs** what [S3's harness](../s3-trial/README.md#setup) needs for its sandbox:
 `bwrap`, `python3`, `node` and the `codex` binary. It uses `s3-trial/boxed.sh` and
@@ -24,8 +24,9 @@ aliases, reading stdin).
 
 ## What is not preserved
 
-- The first run, made with an earlier report that counted matching lines and without the
-  three settings cases.
+- Five earlier runs. The first counted matching lines of client output and lacked the
+  three settings cases; the next two compared markers only. The two after those compared
+  exact text but reported another file's shared first five characters as a partial match.
 - Reading the recorded requests for the two notices on resume, and for the shape of the
   request after compaction.
 - Rereading S3's saved output, which showed that its claim about the cut was false.
