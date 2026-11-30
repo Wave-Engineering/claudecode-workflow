@@ -5,8 +5,11 @@ The kit does not install or test them.
 
 ## Setup
 
-Needs `bwrap`, `jq`, `python3` (with `yaml` for `skillcmp.py`) and the `codex` binary on
-`PATH`. Run from a **copy under `/tmp`**: `run.sh`, `rpc.py`, `boxed.sh` and `field-test.sh`
+Needs `bwrap`, `jq`, `python3` (with `yaml` for `skillcmp.py`), and `node` and the `codex`
+binary on `PATH`. The sandbox sees only the Node installation's directory and `/usr`, so
+`codex` must be under one of them. That Node directory is mounted read-only, even when it is
+under your home; `boxed.sh` refuses to run if it is your whole home or `~/.local`. That
+refusal was added after the trial. Run from a **copy under `/tmp`**: `run.sh`, `rpc.py`, `boxed.sh` and `field-test.sh`
 refuse a work directory elsewhere, and the scripts write their data beside themselves.
 
 In that copy, create:
@@ -28,7 +31,7 @@ assessment records the two hashes it used.
 
 | Script | What it does |
 |---|---|
-| `boxed.sh` | Runs a command in `bwrap`: no network, `/home` hidden, only the work directory writable |
+| `boxed.sh` | Runs a command in `bwrap`: no network, `/home` hidden apart from the Node installation, only the work directory writable |
 | `box/mock.py` | The stand-in model provider. It issues a scripted list of shell commands. A step starting `TTY:` opens a terminal; `TYPE:` types into it. |
 | `box/wrap.sh` | Runs a hook unchanged and records its input, output and exit |
 | `box/case.sh` | One dispatch case: a scratch repository with a local bare remote, a `gh` stub, the stand-in, then `codex exec` |
@@ -56,7 +59,18 @@ rerun from here:**
 
 - the full import into `home-c`, and the first `rulesync` conversion;
 - the rerun and update tests for both converters;
-- the installer's rerun and `--dry-run` runs.
+- the installer's rerun and `--dry-run` runs;
+- the text search behind the counts of files naming `~/.claude`;
+- the `features list` checks on `unified_exec` and `unified_exec_tty`;
+- the searches of the recorded model requests for the post-compaction reminder and for
+  the user-level rules after compaction;
+- the `--check` runs on a fresh install, before and after rebuilding `dist/`.
+
+`cut-point.py` was run by hand on a case's recorded requests; no script calls it.
+
+**A trap in `inventory-test.sh`:** it checks `home-pristine` against `export/`. If another
+install ran from `export/` in between, as `local-test.sh` does, `dist/` has been rebuilt
+and the two zip applications read as different. That happened in the trial.
 
 The full import was `externalAgentConfig/detect` with `includeHome`, then
 `externalAgentConfig/import` of the returned items except `PLUGINS`, both through `rpc.py`.

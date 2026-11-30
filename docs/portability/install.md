@@ -49,7 +49,7 @@ The harness is in [s3-trial/](s3-trial/README.md), with what it does not preserv
 | **Surface** | `codex exec --json` for dispatch; the `codex app-server` protocol for import, skill and hook listings. The interactive terminal UI was not tried. |
 | **Model** | A local stand-in provider (`wire_api = "responses"`) on a loopback port. No credential. |
 | **Trust and approvals** | `--dangerously-bypass-approvals-and-sandbox` on every dispatch run, and `--dangerously-bypass-hook-trust` on every one but the untrusted run. **No human checkpoint applied.** |
-| **Isolation** | Dispatch and `rulesync` conversion runs: `bwrap` with no network, `/home` hidden, and only the trial directory writable. Protocol calls (import, listings): `HOME` and `CODEX_HOME` set to temporary directories, no sandbox. Installer runs: an emptied environment with a temporary `HOME`, no sandbox. |
+| **Isolation** | Dispatch and `rulesync` conversion runs: `bwrap` with no network, `/home` hidden except the Node installation that holds the client (mounted read-only; on this host it is under the real home), and only the trial directory writable. Protocol calls (import, listings): `HOME` and `CODEX_HOME` set to temporary directories, no sandbox. Installer runs: an emptied environment with a temporary `HOME`, no sandbox. |
 | **What was loaded** | The kit exported from `9ef637b`, laid down by `./install --no-mcps --without-logrotate`. The project's `CLAUDE.md` copied to the client's user-level `AGENTS.md`. For dispatch, a hand-written `hooks.json` with the four hooks S1 lists plus the tests-ran sentinel, each entry holding only `type` and `command`, each run through a wrapper that records input and output. |
 | **Two gate versions** | **`main`:** as exported. **Installed:** `pre-push-test-gate.sh` and `git-detect.sh` replaced by this host's installed copies (SHA-256 begins `dc60425ccbb2394b` and `866bf5e3b3dbae84`). The installed gate let a push to `main` through once a test marker existed (below). |
 
@@ -120,7 +120,7 @@ Also written:
 |---|---|
 | **Rerun** (I2a, I2b) | A second run changed the install stamp, two rebuilt zip applications and `settings.json`: list order only, with a `.bak` made. A third run left `settings.json` alone. *tested (script)* That a user's own settings survive was not tested; the merge is *documented*. `.claude/scripts/` is wiped and recreated each time, so an edit there is lost. *documented: the comment on `CELLAR_DIR`* The kit owns that directory. |
 | **Undo** (I3) | No uninstall found. `--prune` removes files whose source is gone. *documented: `install`* |
-| **Tell** (I4) | The manifest has 107 lines and names no skill and no settings entry. The stamp lists skills. `--check` reported an edited hook script, an edited skill and a removed `PreToolUse` block. It **exited 0** with drift, and reported the two rebuilt zip applications as different on an untouched install. *tested (script), one run* |
+| **Tell** (I4) | The manifest has 107 lines and names no skill and no settings entry. The stamp lists skills. `--check` reported an edited hook script, an edited skill and a removed `PreToolUse` block, and **exited 0** with that drift. *tested (script), one run* Straight after a fresh install it reported no file as different. After only rebuilding `dist/`, as another install from the same checkout does, it reported the two zip applications as different. *tested (script), one run each* |
 | **`--dry-run`** | Wrote no kit file. Its `claude mcp list` call created `~/.claude.json` and a backup. *tested (script); which of the script's two such calls ran was not traced* |
 | **Exit code** | The number of missing dependencies, so a complete install can exit non-zero. *tested (script)* |
 
@@ -233,7 +233,7 @@ not the kit's reminder. The user-level rules were still in the requests after co
 
 | Hook | Result |
 |---|---|
-| `post-tool-test-sentinel.sh` ([S9](slice-inventory.md), and the installed gate's marker) | **Records failed tests as run.** It infers success from `PostToolUse` itself, as its header says is right for Claude Code. **Codex sends that event after a failed command too.** The observed input had no structured exit-status field: `tool_response` was a bare string, which in the three failed runs held only the command's output. A test that exited 1 left a marker, and the installed gate then let a push update `main`. *tested (client), effect checked: two runs, and one where the command failed after the test.* Control: with no test run, the same push was refused. On `main` the same marker still serves pushes the gate cannot classify, and raises the confidence the `godspeed` checkpoint credits. *inferred, from the gate and `godspeed-lookback.sh`* |
+| `post-tool-test-sentinel.sh` ([S9](slice-inventory.md), and the installed gate's marker) | **Records failed tests as run.** It infers success from `PostToolUse` itself, as its header says is right for Claude Code. **Codex sends that event after a failed command too.** The observed input had no structured exit-status field: `tool_response` was a bare string, which in the three failed runs held only the command's output. A test that exited 1 left a marker, and the installed gate then let a push update `main`. *tested (client), effect checked: two runs, and one where the command failed after the test.* Control: with no test run, the same push was refused. On `main` the same marker still serves pushes the gate cannot classify. *inferred, from the gate* |
 | `crewchat-waiter.sh` | Delays the turn, as above |
 
 The other registrations in the settings template were not assessed. `secret-scan-gate`
@@ -343,7 +343,7 @@ install there needs a time when they can take it. *documented: this project's pr
 **Claude Code.** *inferred, from the installer runs* On the paths run, it wrote nothing
 under `HOME` outside `.claude/` and `.local/bin/`. It is provisional because I2a rests on the script's own
 account for settings, and MCP registration and logrotate were not run. I4 holds thinly:
-`--check` finds edits, but exits 0 and always reports two. Undo (I3) is only proposed, so it
+`--check` finds edits, but exits 0, and a rebuild of `dist/` alone makes it report two. Undo (I3) is only proposed, so it
 does not count, and it is **missing.**
 
 **Codex.** *inferred, from the results above*

@@ -9,6 +9,11 @@ shift 3
 	exit 1
 }
 node_root="$(dirname "$(dirname "$(readlink -f "$(command -v node)")")")"
+# It is mounted read-only into the sandbox, so it must not be the home itself.
+if [[ "$HOME/" == "${node_root%/}/"* || "$node_root" == "$HOME/.local" ]]; then
+	echo "refusing: the Node directory $node_root would expose the real home" >&2
+	exit 1
+fi
 exec bwrap --unshare-all --die-with-parent --new-session \
 	--ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
 	--ro-bind /etc /etc --proc /proc --dev /dev --tmpfs /tmp --tmpfs /home \
