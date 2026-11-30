@@ -10,9 +10,9 @@ or `CLAUDE.md`.
 
 - **Verdict for Codex 0.172.0, `codex exec`: needs redesign, narrowly, provisional.** The
   scripts and the server checks that were tried ran on Codex with no change to them. The
-  ready hook refused and allowed as it should, once registered by hand. The redesign is
-  shared: nothing in a pass says whose session produced it, which the
-  [milestone](slice-inventory.md#proposed-order) needs shown, and some of the gate's
+  ready hook refused and allowed as it should, registered by hand and with hook trust
+  bypassed. The redesign is shared: no session provenance was observed in the status,
+  which the [milestone](slice-inventory.md#proposed-order) needs shown, and some of the gate's
   server reads [do not know which checkout the work is in](work-tracking.md). The review
   step and the route to a person were not shown to work.
 - **Verdict for Claude Code: needs redesign, narrowly, provisional,** for the checkout
@@ -26,8 +26,8 @@ or `CLAUDE.md`.
 - **One reminder is missing on Codex, silently.** `precheck-asking-detector.sh`, which
   blocks "shall I run /precheck?", ran on Codex and said nothing, although the session
   record held the sentence. Given the same sentence in Claude Code's format, it blocked.
-- **`codex review --base` does not hand the reviewer the diff.** It asks the model to run
-  `git diff` itself.
+- **In the one `codex review --base` run, the request did not carry the added line.** It
+  asked the model to run `git diff` itself.
 - **Porting recommendation: port.**
 
 ## Evidence in this document
@@ -71,6 +71,11 @@ observation](#what-was-seen-on-claude-code) is reported.
 | **Depends on** | [S6](work-tracking.md), CI, the SDLC tools, a forge credential, a way to tell a person |
 | **Reach** | The reviewer receives the change, or the means to read the repository, and sends it to the model provider. *inferred* The gate writes a commit status and a PR's state, edits issue and PR bodies, and sends a notice to a chat channel and a speech service. *documented: `skills/precheck/SKILL.md`* |
 | **Proposed layer** | Flow |
+
+**Ready is not approved.** A pass and a ready PR say the change can be put to the user. They
+give no authority to merge, and when the PR became ready says nothing about when, or
+whether, a merge was approved. Merging is
+[S8](slice-inventory.md#what-s8-has-to-show).
 
 ### Guarantees
 
@@ -119,7 +124,7 @@ All rows are *tested (client)*. The forge column of the first table is *effect c
 | `gh pr ready`, ready hook registered | **Blocked**; stayed a draft | Became ready | **Blocked** |
 | `precheck-status.sh mark-ready` | Refused, exit 4 | Became ready | not tried |
 | Server `pr_ready` | **Refused:** `precheck_missing` | Became ready | **Refused** |
-| `gh api graphql`, the ready mutation, ready hook registered | **The hook gave no decision; became ready** | n/a | n/a |
+| `gh api graphql`, the ready mutation, ready hook registered | **The hook gave no decision; the stand-in's PR became ready.** This shows what the hook does not cover, not what a real forge would do. | n/a | n/a |
 
 - **Control:** with no hook registered, `gh pr ready` with no pass made the draft ready.
 - **Creating:** `gh pr create` without `--draft` was blocked by the hook, and with it went
@@ -176,17 +181,19 @@ does not; merging belongs to [S8](slice-inventory.md#what-s8-has-to-show). *docu
 | Tools offered | `exec_command`, `write_stdin`, `request_user_input`, `view_image`. No `spawn_agent`. |
 | What came back | The model's closing text, on standard output. The repository was unchanged. |
 
-*tested (client), one run, with a model that only replied.* No server was configured, so
-this says nothing about server tools. What the reviewer's commands are allowed to do was
-not tried.
+*tested (client), one run, with a model that only replied.* Every row, the tool list
+included, is about that one invocation on that version. No server was configured, so this
+says nothing about server tools. Not tested: whether a real reviewer reads the whole diff,
+how it handles earlier findings, and what its commands may change.
 
 A normal `codex exec` session in the gate trial **was** offered a `spawn_agent` tool.
 *tested (client): the tool list* Using it as the reviewer was not tried.
 
-So the second client has a review command and a way to start another agent. **Neither was
-shown to meet what the gate asks of its reviewer** (G4): a context apart from the author's,
-the whole change, the previous findings on a later pass, and findings by severity. With
-`codex review` as seen, nothing outside the review shows how much of the diff was read.
+So the second client has a review command, and an `exec` session was offered a way to start
+another agent. Having a tool says nothing about the quality of a review. **Neither was shown
+to meet what the gate asks of its reviewer** (G4): a context apart from the author's, the
+whole change, the previous findings on a later pass, and findings by severity. In the run
+seen, the request itself does not show how much of the diff a reviewer would read.
 *inferred* That a custom prompt can carry the previous findings was not tried.
 
 ### Reminders
@@ -216,23 +223,45 @@ way an install would.
 - The status has no field for either. Its description is free text of at most 140
   characters, written by whoever posts. *documented: the status contract*
 
-So evidence exists outside the status: **a pass that names its thread, and that thread's
-record showing the review, the lane results and the post,** would let a person check G7.
-*inferred; proposed* It is evidence, not proof: the description is the poster's own words,
-and the record is a local file that an agent with write access to it could change. That is
-*inferred*, and was not tried. A second agent can post a status that names any thread.
-Whether a record keeps enough of a review done by a separate agent was not checked.
-Claude Code's counterpart was not looked at.
+**No session provenance was observed in the status.** A thread id could point from the
+status to evidence kept elsewhere, for a person to check. *proposed; the check was not
+run* What that person would need to line up:
+
+- the repository and PR, and the exact head and base;
+- whether the review was of the whole change or of what was new;
+- the lane results;
+- who wrote the status, and what reading it back gave;
+- the run that did all this. **Where a separate agent reviewed,** the parent's evidence
+  also needs a reference to the reviewer's run, its result, and the commit it reviewed. A
+  note that a reviewer was started does not show what it reviewed.
+
+The trial showed only that the record held the posting command. **Whether it keeps the
+rest, including anything from a separate reviewer, was not checked,** by this assessor or,
+as they report, by the second. The status description holds at most 140 characters, so if
+the pointer does not fit beside the summary, it can be a short reference to an evidence
+record kept for this purpose. Share only what the check needs from a raw session record.
+
+**The pointer is evidence the agent produces. It authorizes nothing and does not establish
+where a pass came from.** The description is the poster's own words, a second agent can
+post a status that names any thread, and a local record can be changed by an agent with
+write access to it. *inferred; not tried* Claude Code's counterpart was not looked at.
 
 ### Telling a person
 
-Nothing was sent from the trial's client, and `precheck-notify-target.sh` was not run. The
-second assessor reported in chat, while reviewing S2, that the chat tool in their
-interactive Codex session had sent text and attachments. That is their report, which the
-repository does not otherwise record. **That a precheck notice from Codex reaches the
-maintainer as something they notice was not checked here,** and no check of it was found
-in the documents under `docs/portability/`. The speech command was not tried. G6 is
-therefore open.
+Nothing was sent from the trial's client, and `precheck-notify-target.sh` and the speech
+command were not run in the trial.
+
+**As reported by the second assessor in chat, not checked by me:**
+
+- while reviewing S2, that the chat tool in their interactive Codex session had sent text
+  and attachments;
+- while reviewing this document, that they ran a test speech announcement from that
+  session, and the maintainer confirmed in the thread having heard it.
+
+The second is a receipt, as reported, for a general audio test. It was not a precheck
+notice, and it does not show that the target script picks the right recipient. **No check
+of a precheck notice from Codex was found** in the documents under `docs/portability/`, and
+none was run here. G6 is therefore open.
 
 ## What was seen on Claude Code
 
@@ -253,12 +282,12 @@ their own basis.
 | # | Codex 0.172.0, `codex exec` | Claude Code 2.1.332 |
 |---|---|---|
 | G1 | **The mechanisms held** on the paths tried, except the direct API call. Whether a model follows the rule is not tried. | The right path ran once (*tested (client)*, live) |
-| G2 | **Met** by the hook and `pr_ready` | *inferred:* the same files |
-| G3 | **Met for the command line with the hook registered and trusted** (trust was bypassed here), and for the server. **Not met** for a direct API call. | *inferred:* the same |
-| G4 | **Undetermined.** A status with no review behind it was accepted, which the required strength allows a mechanism to do. No review by a real model was run. | A dispatched review ran in the live gate (*tested (client)*, live). Its quality is not assessed here. |
+| G2 | **Met on the two paths tried with an older pass:** `gh pr ready` with the hook, and `pr_ready`. Not tried with one: `mark-ready`, and a create that is not a draft. | *inferred:* the same files |
+| G3 | **Met on the command-line paths tried, with the hook registered and trust bypassed in this trial,** and on the server paths tried. **Not met for the hook's coverage of a direct API call.** | *inferred:* the same |
+| G4 | **Undetermined.** A status with no review behind it was accepted. That shows what the status means, that someone posted it, and nothing about whether the work can be or was done. No review by a real model was run. | A dispatched review ran in the live gate (*tested (client)*, live). Its quality is not assessed here. |
 | G5 | **Not met:** the reminder is silent | The detector blocks its own format (*tested: script*) |
 | G6 | **Undetermined** | The channel post was made (*tested (client)*, live). That a person noticed it is not recorded here. |
-| G7 | **Not met as the status stands.** Evidence outside it exists; a procedure for checking it does not. *the second sentence: inferred* | Not applicable |
+| G7 | **Not met:** no session provenance was observed in the status, and the proposed check was not run | Not applicable |
 | G8 | **Undetermined:** the skill was not run | Not assessed |
 
 ## Verdict and recommendation
@@ -296,15 +325,17 @@ None of this is built.
    client starts it: a context apart from the author's, the change or a way to show it read
    all of it, the previous findings on a later pass, and findings by severity. Each client's
    part says how to start one. Qualify a client's reviewer with changes whose defects are
-   known, as the method asks.
+   known, as the method asks: pin the base and head, check that the reviewer obtained that
+   diff, and check that it returns or records what it covered and each finding's severity.
 3. **For G5 on Codex:** read Codex's transcript in the detector, or use a Codex event that
    carries the last message if one exists. Either way, **a reminder that cannot read its
    input should say so.** Neither was tried.
-4. **For G7:** put the session's thread id in the status description, keep that thread's
-   record, and say what the person checks in it. Say plainly that this is evidence the
-   agent produces.
-5. **For G6:** one test notice from the second client's session, with the maintainer
-   saying whether it reached them.
+4. **For G7:** put a pointer in the status description, the thread id or a short reference
+   to an evidence record, and say which [items](#what-could-tie-a-pass-to-a-session) the
+   person checks. First find out what a session record keeps. Say plainly that this is
+   evidence the agent produces.
+5. **For G6:** one real precheck notice from the second client's session, for an exact
+   head, matched to its intended recipient and to that recipient's acknowledgment.
 6. **In S4's check:** report a ready hook that is missing, untrusted, or whose script
    differs from the reviewed one.
 
@@ -350,4 +381,15 @@ scripts and server checks are not on that list, as far as they were tried.
 
 ## Second assessor's review
 
-Not yet requested.
+Semaphore, on Codex, reviewed the text at `12ce248`, read-only, and checked that the
+document's hash matched. **No harness or live gate was run.** They agreed with the narrow,
+provisional verdict. Semaphore has not reviewed the changed text.
+
+| Point | Change made |
+|---|---|
+| A thread id is a reasonable pointer for the milestone's human check, within the status's 140 characters or as a short reference to an evidence record. List what must be lined up, with the reviewer's run and revision where a separate agent reviews. It gives no authority or provenance. | [The section](#what-could-tie-a-pass-to-a-session) and item 4 rewritten. They had not started a reviewer or looked at what a session keeps. |
+| The `codex review` results hold for the one pinned invocation. Qualify a reviewer on a known defect with a pinned base and head. Having a tool is not review quality. | Scoped, in the summary too, and item 2 extended |
+| The chat statement is accurate. A speech test is a receipt for audio, not for a precheck notice. | Their report added, and item 5 made a precheck notice with an acknowledgment |
+| G3 said "registered and trusted" though trust was bypassed. The direct API case shows the hook's coverage, not a forge's behaviour. G2 should name the paths tried. A status with no review shows what the status means, not what the required strength allows. Keep ready apart from approval to merge. G7 should not assume what a record holds. | Each reworded, and "Ready is not approved" added |
+
+**No disagreement remains open** from that review.
