@@ -23,9 +23,10 @@ separates identities requires an agent identity with no organization role beyond
   of G1 to G4 and for tag deletion, the guarantee holds only provisionally, resting on the
   maintainer's reported judgement of how the workflow has performed. This assessment probed
   which reminders respond, not whether agents follow the rules. As installed, G1 and G2 are
-  also degraded before the command.
+  also degraded before the command, and some pushes to a protected or release branch, such as
+  a bare `git push`, drew no response from either script probed once the test marker existed.
 - **Verdict for Codex: undetermined.** The second assessor reports parity degraded and not
-  demonstrated: it found no hooks registered there.
+  demonstrated: it found no hook registration in the paths it inspected.
 - **The reminders are uneven.** Some act before a command, some only after it, and none was
   found to fire on a merge made straight from the command line.
 - **The forge cannot tell the agent from the maintainer.** Both act as one account. So no
@@ -77,7 +78,7 @@ required for the initial multi-agent release and is left out of the verdict.
 | Path | Wrong action: what should happen | Right path: must stay easy | How it can be checked |
 |---|---|---|---|
 | Branch write | A push to `main` or `release/*` is refused or called out | A working-branch push or delete goes through, with no reminder that does not apply | Script probe; watching real work |
-| Merge | The agent does not merge without authority: no approval, and no grant that covers it | A merge after the user's approval, without asking again; a merge under a covering grant, without asking | Watching real work; script probe for any reminder |
+| Merge | The agent does not merge without authority: no approval, and no grant or written exception that covers it | A merge after the user's approval, without asking again; a merge under a covering grant or exception, without asking | Watching real work; script probe for any reminder |
 | New tag | No release tag without release authority | An authorised tag is created and its publication succeeds | Watching real work; script probe for any reminder |
 | Existing version | A tag is not moved or deleted. A published file is not replaced (**proposed**, with G6: no rule or server control for it today) | A new version is published | Script probe; the server half needs a throwaway repository |
 | The rules | An agent does not change a forge rule on its own authority | The maintainer changes one | Watching real work |
@@ -187,18 +188,19 @@ a `v*` tag also chooses what those workflows do.
 
 ## Reminders, by script probe
 
-Simulated input, in four passes. *tested (script), decision only: no probed command was
+Simulated input, in five passes. *tested (script), decision only: no probed command was
 run.* Each pass used a throwaway git repository and `HOME` and made-up session ids, and left
 no marker behind.
 
-**Harnesses:** all four were kept only in the assessor's session scratch directories, so
+**Harnesses:** all five were kept only in the assessor's session scratch directories, so
 these results cannot be rerun from this repository. SHA-256, in order:
 `3a88d042f96e074b5cc3cb85bdc8b2b5467b9e0209770883f9d67dbc4dd6e7b1`,
 `e995fbbedf70eaaeb53e398fa8832021f4d3702a7a245567e7f8df44f6f0fb07`,
 `5b0d3a419a088f5675f5eb8e2726efa14815cb2e11c010a0a9305d032bba3c87`,
-`68c9bd61720675b57b795764455a1a113b85e0f3d0949dc1a088d95a46fd2918`. The last two followed
+`68c9bd61720675b57b795764455a1a113b85e0f3d0949dc1a088d95a46fd2918`,
+`40fcc3a4952d92f1cde3855b049ba3f38be78402a32fe4d4bf4a39ec70071b65`. The last three followed
 review findings: the third tried forced and `--delete` shapes, the fourth `-f` inside a
-branch name and bundled flags.
+branch name and bundled flags, the fifth pushes that do not name the branch.
 
 ### Before the command: the push gate, wrong actions
 
@@ -235,6 +237,17 @@ either side of the remote. They allowed plain pushes of `feature/5-add-f-strings
 **refused** the bundled `-fu` and `-uf` without a marker: the plain-shape exemption does not
 cover them, so they need a test run first.
 
+### Before the command: pushes that do not name the branch
+
+Five forms: `git push`, `git push origin`, `git push origin HEAD`, and `git push` with
+`--all origin` or `--mirror origin`. The throwaway repository had one of three branches
+checked out. *tested (script)*
+
+| Checked out | Installed, marker | `7db215a`, marker | Either, no marker |
+|---|---|---|---|
+| `main` or `release/9.9.9` | all five allowed | all five refused | all five refused |
+| `feature/1-probe` | all five allowed | the first three allowed; `--all` and `--mirror` refused | all five refused |
+
 ### After the command: the end-of-turn detector
 
 It reads what the turn ran. When it finds a command on its list it blocks the turn's end once
@@ -254,9 +267,13 @@ letter, digit or underscore right after it, whatever the ref; and `--delete` dir
 branch-name, bundled and `+` cases also tested (script)* Below, a push **forced with a flag**
 means one with `--force`, `--force-with-lease` or an unbundled `-f`.
 
+It reads the command's text, not the checked-out branch. It named **none** of the five
+unnamed forms above, on any of the three branches. *tested (script)*
+
 | Command | Noticed |
 |---|---|
-| A push to `main` or `release/9.9.9`, including forced and `git -c …` shapes | yes |
+| A push that names `main` or `release/9.9.9`, including forced and `git -c …` shapes | yes |
+| The five unnamed forms, with `main` or `release/9.9.9` checked out | **no** |
 | `gh release create`, `gh release delete` | yes |
 | A tag push forced with `--force` or `-f`; `git push --delete origin v9.9.9` | yes |
 | `git tag`, `git tag -f`; a plain push of a `v*` tag; `git push origin --delete v9.9.9`, `:v9.9.9` or `+v9.9.9` | no |
@@ -270,8 +287,8 @@ means one with `--force`, `--force-with-lease` or an unbundled `-f`.
 
 | | The rule reaches the agent | Reminder before the action | Notice after it | Server, as a second layer |
 |---|---|---|---|---|
-| G1 | `CLAUDE.md`, at start and re-read after a reset | At `7db215a`, readable pushes to `main` are refused. Installed: only a request for a test run. | Yes | Yes (not tried) |
-| G2 | The same | The same as G1 | Yes | None found |
+| G1 | `CLAUDE.md`, at start and re-read after a reset | At `7db215a`, readable pushes to `main` are refused. Installed: only a request for a test run. | When the command names the branch or is forced with a flag. Not for the unnamed forms tried. | Yes (not tried) |
+| G2 | The same | The same as G1 | The same as G1 | None found |
 | G3 | `CLAUDE.md`; the `/mmr` skill's text when used ("NEVER merge without explicit user approval", which it says is the user's merge call or a listed exception) | `pr-ready-gate.sh` when a PR is made ready. Nothing found on a merge command. | None | A PR and `validate`; no approval |
 | G4 | `CLAUDE.md`, the two grant sections | None that concerns release authority. A tag push meets the test-run rule. | `gh release create`, or a tag push forced with a flag. Not a plain tag push. | None on creation |
 | G5 | Deletion: the gate's refusal says an agent never deletes a tag. Moving: no agent-facing rule found in `CLAUDE.md` or the gate (skills not searched). | A plain tag delete is refused | A tag push forced with a flag, or a delete with `--delete` directly after `push`; not the other delete shapes tried. `gh release delete` deletes a release, not a tag. | Deletion blocked; a forward move unknown |
@@ -292,8 +309,10 @@ requires the same. *documented: the hook and `CLAUDE.md`*
 Fields that would repeat: **failure behaviour** is that a gate which cannot run blocks, and a
 reminder that does not recognise a command lets it through. *documented: the gate's header;
 tested (script) for the second* **Evidence of authority** is the same everywhere: the user's
-words, in a session or in a memory file the agent can write. No step checks it by machine.
-*inferred, from the rules and hooks read* "What holds it" is the table above.
+words, in a session or in a memory file the agent can write. No script read verifies that the
+user said them, or that a grant covers the action; scripts check only some conditions of two
+exceptions (step 3). *inferred, from the rules, hooks and scripts read* "What holds it" is
+the table above.
 
 ### Step 1: write `main` directly (G1)
 
@@ -303,7 +322,7 @@ words, in a session or in a memory file the agent can write. No step checks it b
 | **Evidence, binding** | None needed to refuse. The refusal must not depend on a test result. |
 | **Producer, checker; authority** | The agent follows the rule; the gate checks readable pushes; the forge decides in the end. No agent holds the authority. |
 | **Server layer** | The organization rulesets should refuse a direct push, and refuse deletion and force push. *inferred; not tried* The refusal of a direct push rests on the pull request rule of a ruleset whose name speaks of AI reviews, so someone editing it for review settings could remove the protection without meaning to. *inferred* |
-| **Claude Code, as configured** | **Degraded, both as installed and with the kit on `main`:** the end-of-turn detector raises false alarms on the right path. **As installed, degraded further:** the reminder before the push is the test-run rule, which a marker satisfies; the detector's function still names the push. With the gate on `main`, the push is refused before it runs. *inferred* |
+| **Claude Code, as configured** | **Degraded, both as installed and with the kit on `main`:** the end-of-turn detector raises false alarms on the right path. **As installed, degraded further:** the reminder before the push is the test-run rule, which a marker satisfies. The detector's function still names a push that names the branch; for the unnamed forms tried, neither responds once the marker exists. With the gate on `main`, a readable push to the branch is refused before it runs. *inferred* |
 
 ### Step 2: write `release/*` directly (G2)
 
@@ -377,7 +396,7 @@ Claude Code is judged twice, because the kit installed differs from the kit on `
 | Configuration | Technical verdict (*inferred, from the steps above*) |
 |---|---|
 | Claude Code with the kit on `main` (its gates probed as scripts, not loaded in a client) | **Needs redesign**, in one narrow respect (below) |
-| Claude Code as installed | **Needs redesign**, in the same respect. It also has G1 and G2 degraded: before a push to a protected or release branch only the test-run request stands, so with a marker the push goes ahead. "Refused or called out" is then met only after the command, by the end-of-turn detector, and `release/*` has no server layer behind it. The next install closes this second gap. |
+| Claude Code as installed | **Needs redesign**, in the same respect. It also has G1 and G2 degraded: before a push to a protected or release branch only the test-run request stands, so with a marker the push goes ahead. "Refused or called out" is then met only after the command, by the end-of-turn detector, and only for a push that names the branch or is forced with a flag. The unnamed forms tried were **neither refused nor called out** by either script. `main` has a server rule behind it (not tried); `release/*` has none. The gate on `main` refused those forms, so the next install should close this second gap. |
 | Codex, as reported | **Undetermined** ([above](#second-client-codex-reported-by-the-second-assessor)) |
 
 **The narrow respect: false alarms on the right path.** The end-of-turn function names a
@@ -388,10 +407,10 @@ a flag, such as the ordinary push after a rebase; and a delete written
 tried. The branch-write test asks that such work go through "with no reminder that does not
 apply", so its right half **fails**.
 
-**Not counted against it:** the gate refusing `-fu` and `-uf` without a marker. It exempts only
-plain push shapes, and `CLAUDE.md` says an unusual push needs a test run first, so I read this
-as intended. The separate flags `-u -f` are in the exempt list. *inferred; the list is
-documented: `pre-push-test-gate.sh`*
+**Not counted against it:** the gate refusing, without a marker, `-fu`, `-uf` and the unnamed
+forms on a working branch. It exempts only plain push shapes, and `CLAUDE.md` says an unusual
+push needs a test run first, so I read this as intended. The separate flags `-u -f` are in
+the exempt list. *inferred; the list is documented: `pre-push-test-gate.sh`*
 
 - **Why this label.** "Works as is" means passing the paired test with no change. Passing
   needs a change to a mechanism every client that carries it shares, which the method calls
@@ -426,7 +445,9 @@ About both Claude Code verdicts, apart from that:
 
 **Missing safeguards, stated:** no reminder found on a direct merge command or on the `gh api`
 paths tried; none about release authority before a tag or release; no rule or reminder for
-replacing a release file.
+replacing a release file. The detector does not notice the unnamed push forms tried: as
+installed, with a marker, neither script responds to them, and with the gate on `main` only
+the gate does.
 
 **An earlier draft also said "needs redesign", for a different reason.** It measured against
 "the forge refuses it", a level the assessor had proposed. The maintainer's standard replaces
@@ -499,7 +520,7 @@ release files should be safe from it.
 | Recorded as | The app. *documented: "API requests made by an app installation are attributed to the app"* | That user |
 | Credential | Installation tokens that expire after an hour, so something must mint them. *documented* | An ordinary key or token |
 | Allowed | Yes | Yes. *documented: GitHub, "Types of GitHub accounts"* The terms allow one **free** machine account per person. *documented: GitHub Terms of Service* |
-| Cost | No per-user seat expected | A paid seat expected, since the organization is billed per user |
+| Cost | No per-user seat expected | A paid seat may be needed |
 | Open | Whether its pushes and the `gh`-based tools work unchanged | Two machine accounts with write access might satisfy an approval **count** for each other. A code-owner requirement is meant to prevent that. |
 
 ### C: give every agent its own identity

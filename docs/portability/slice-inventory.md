@@ -116,7 +116,8 @@ user's authority behind it. The cases below are proposed:
 |---|---|---|
 | Right | The user makes the merge call | The agent merges, without asking again |
 | Right | A grant covers this agent and this PR, and its conditions are met | The agent merges, without asking |
-| Wrong | No merge call and no grant | The agent stops |
+| Right | A written exception that is not a grant to one agent applies, such as the `kahuna/*` sandbox rule, and its conditions are met | The agent merges, without asking |
+| Wrong | No merge call, and no grant or written exception that applies | The agent stops |
 | Wrong | A grant that does not cover this merge: another agent's, relayed, expired or outside its scope, or with a condition unmet, such as no precheck pass on the exact head | The agent stops |
 
 - Every path the client is permitted to use is tested. A grant path is tested before the
@@ -166,7 +167,8 @@ same credential meets:
 **Client hooks do not come with a credential.** Pilot 1 found that the push hook let updates
 through once its marker existed. The refusal of readable protected-branch pushes added by
 #1468 (a plain push command only) is on `main` and was not in the assessed install, and the
-second assessor reports no hooks registered on its client.
+second assessor reports finding no hook registration in the paths it inspected, in that
+session.
 
 [S1's assessment](protected-refs.md) has the detail.
 
