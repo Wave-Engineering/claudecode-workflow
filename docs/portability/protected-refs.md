@@ -17,15 +17,16 @@ separates identities requires an agent identity with no organization role beyond
 - **The maintainer set the standard** after the first draft: a workflow guarantee holds when
   the agent knows the rule, is reminded at the right moment and follows it, and the right path
   stays easy. Server controls are a second layer.
-- **Verdict for Claude Code: works as is, provisional.** With the kit as installed, G1 and G2
-  are degraded before the command. The verdict rests on the maintainer's reported judgement of
-  how the workflow has performed. This assessment probed which reminders respond, not whether
-  agents follow the rules.
+- **Verdict for Claude Code: needs redesign, in one narrow respect.** A reminder shared by
+  every client that carries it raises false alarms on ordinary working-branch pushes, so the
+  "right path stays easy" half fails. The work is one pattern, not a new design. The rest
+  holds provisionally, resting on the maintainer's reported judgement of how the workflow has
+  performed. This assessment probed which reminders respond, not whether agents follow the
+  rules. As installed, G1 and G2 are also degraded before the command.
 - **Verdict for Codex: undetermined.** The second assessor reports parity degraded and not
   demonstrated: it found no hooks registered there.
 - **The reminders are uneven.** Some act before a command, some only after it, and none was
-  found to fire on a merge made straight from the command line. The end-of-turn one also
-  raises false alarms on ordinary working-branch pushes.
+  found to fire on a merge made straight from the command line.
 - **The forge cannot tell the agent from the maintainer.** Both act as one account. So no
   server rule today can allow one and refuse the other.
 - **In this repository, `main` has a server rule against direct writes** (not tried). Release
@@ -239,9 +240,10 @@ authority. *documented: `stop-action-bias-detector.sh`*
 the command. Whether a client loads and runs the hook, and how the agent responds, are
 separate, and this probe shows neither.
 
-Its pattern for pushes matches three things: `main`, `master` or `release/` as a word anywhere
-after `push`; a force flag, whatever the ref; and `--delete` placed directly after `push`.
-*documented: `godspeed-lookback.sh`*
+Its pattern for pushes matches three things: anywhere after `push`, a word **beginning** with
+`main` or `master`, or `release/`; a force **flag** (`--force`, `--force-with-lease` or a
+separate `-f`), whatever the ref; and `--delete` directly after `push`. A `+` refspec is not
+matched as a force. *documented: `godspeed-lookback.sh`*
 
 | Command | Noticed |
 |---|---|
@@ -263,7 +265,7 @@ after `push`; a force flag, whatever the ref; and `--delete` placed directly aft
 | G2 | The same | The same as G1 | Yes | None found |
 | G3 | `CLAUDE.md`; the `/mmr` skill's text when used ("NEVER merge without explicit user approval", which it says is the user's merge call or a listed exception) | `pr-ready-gate.sh` when a PR is made ready. Nothing found on a merge command. | None | A PR and `validate`; no approval |
 | G4 | `CLAUDE.md`, the two grant sections | None that concerns release authority. A tag push meets the test-run rule. | `gh release create`, or a forced tag push. Not a plain tag push. | None on creation |
-| G5 | Deletion: the gate's refusal says an agent never deletes a tag. Moving: no agent-facing rule found in `CLAUDE.md` or the gate (skills not searched). | A plain tag delete is refused | A forced tag push, or a delete with `--delete` before the remote; not the other delete shapes tried. `gh release delete` deletes a release, not a tag. | Deletion blocked; a forward move unknown |
+| G5 | Deletion: the gate's refusal says an agent never deletes a tag. Moving: no agent-facing rule found in `CLAUDE.md` or the gate (skills not searched). | A plain tag delete is refused | A tag push forced with a flag, or a delete with `--delete` directly after `push`; not the other delete shapes tried. `gh release delete` deletes a release, not a tag. | Deletion blocked; a forward move unknown |
 | G6 | Image tag: a workflow comment. Release files: no rule found. | None | None for a replaced file | None for files; the image workflow refuses to repoint |
 
 The rows rest on the probe tables above, the files named in "Parts" and the forge table.
@@ -292,14 +294,14 @@ words, in a session or in a memory file the agent can write. No step checks it b
 | **Evidence, binding** | None needed to refuse. The refusal must not depend on a test result. |
 | **Producer, checker; authority** | The agent follows the rule; the gate checks readable pushes; the forge decides in the end. No agent holds the authority. |
 | **Server layer** | The organization rulesets should refuse a direct push, and refuse deletion and force push. *inferred; not tried* The refusal of a direct push rests on the pull request rule of a ruleset whose name speaks of AI reviews, so someone editing it for review settings could remove the protection without meaning to. *inferred* |
-| **Claude Code, as configured** | **Degraded as installed:** the reminder before the push is the test-run rule, which a marker satisfies; the end-of-turn detector's function still names the push. **Supported** with the gate on `main`. *inferred* |
+| **Claude Code, as configured** | **Degraded on both:** the end-of-turn detector raises false alarms on the right path. **As installed, degraded further:** the reminder before the push is the test-run rule, which a marker satisfies; the detector's function still names the push. With the gate on `main`, the push is refused before it runs. *inferred* |
 
 ### Step 2: write `release/*` directly (G2)
 
 | Field | |
 |---|---|
 | **Server layer** | None found. *documented: forge API* |
-| **Claude Code, as configured** | **Degraded as installed**, as step 1, with no server layer behind it. **Supported** with the gate on `main`. *inferred* |
+| **Claude Code, as configured** | **Degraded**, as step 1 in both respects, with no server layer behind it. *inferred* |
 
 Other fields as step 1.
 
@@ -365,45 +367,55 @@ Claude Code is judged twice, because the kit installed differs from the kit on `
 
 | Configuration | Technical verdict (*inferred, from the steps above*) |
 |---|---|
-| Claude Code with the kit on `main` (its gates probed as scripts, not loaded in a client) | **Works as is, provisional** |
-| Claude Code as installed | **Works as is, provisional, with G1 and G2 degraded:** before a push to a protected or release branch only the test-run request stands, so with a marker the push goes ahead. "Refused or called out" is met only after the command, by the end-of-turn detector, and `release/*` has no server layer behind it. The next install closes this; nothing needs designing. |
+| Claude Code with the kit on `main` (its gates probed as scripts, not loaded in a client) | **Needs redesign**, in one narrow respect (below) |
+| Claude Code as installed | **Needs redesign**, in the same respect. It also has G1 and G2 degraded: before a push to a protected or release branch only the test-run request stands, so with a marker the push goes ahead. "Refused or called out" is then met only after the command, by the end-of-turn detector, and `release/*` has no server layer behind it. The next install closes this second gap. |
 | Codex, as reported | **Undetermined** ([above](#second-client-codex-reported-by-the-second-assessor)) |
 
-For the two Claude Code rows:
+**The narrow respect: false alarms on the right path.** The end-of-turn function names a
+working-branch push whose command has a word beginning with `main` or `master`; any
+working-branch push forced with a flag, such as the ordinary push after a rebase; and a delete
+written `git push --delete <remote> <branch>`. The push gate allowed each example tried. The
+branch-write test asks that such work go through "with no reminder that does not apply", so
+its right half **fails**.
 
-- **They cover G1 to G4 and the deletion half of G5.** Two things are **unknown**: whether a
+- **Why this label.** "Works as is" means passing the paired test with no change. Passing
+  needs a change to a mechanism every client that carries it shares, which the method calls
+  "needs redesign".
+- **The label is larger than the work.** It is one pattern in a shared script. No new
+  contract or mechanism is needed. The notice also comes after the command has gone through,
+  and by the detector's design it should cost the agent one more reply. *inferred*
+- **Once it is fixed** and both halves are probed again, I expect "works as is,
+  provisional". *inferred*
+
+For everything else in the two Claude Code rows:
+
+- **It covers G1 to G4 and the deletion half of G5.** Two things are **unknown**: whether a
   tag can be moved forward (no agent-facing rule about moving one was found), and G6's image
   version tag (the publishing workflow refuses to repoint it, but whether the registry would
   refuse another writer was not established). G6's release files have no rule yet, so they
   are not counted, and G7 is not required.
-- **What they rest on.** The standard was set with this setup as its example. The maintainer
+- **What it rests on.** The standard was set with this setup as its example. The maintainer
   reports early slips and none seen in a long time, and judges the workflow sufficient.
   *documented: the maintainer's statement, 2026-11-29* That is **reported judgement, not a
   measured paired test**, so neither verdict is an independent finding about adherence. The
   record it speaks from is of installed setups, not of the newer gate on `main`. *inferred*
-- **Why provisional.** Adherence is not measured here, the two things above are unknown, and
-  the false alarms below are unfixed.
-- **What would change it.** The standard does not list which moments need a reminder. This
-  verdict takes today's set to be enough. If each of these actions is to have a reminder
-  before it, G3 and G4 are not met, and that would be new hook work in the shared layer.
+- **Why only provisionally.** Adherence is not measured here, and the two things above are
+  unknown.
+- **What would widen the gap.** The standard does not list which moments need a reminder.
+  This assessment takes today's set to be enough. If each of these actions is to have a
+  reminder before it, G3 and G4 are not met, and that would be new hook work in the shared
+  layer.
 
 **Missing safeguards, stated:** no reminder found on a direct merge command or on the `gh api`
 paths tried; none about release authority before a tag or release; no rule or reminder for
 replacing a release file.
 
-**False alarms on the right path:** the end-of-turn function names a push of a working branch
-with `main` in its name, any forced working-branch push, and a delete written
-`git push --delete <remote> <branch>`. The push gate allowed each. **So, strictly, the right
-half of the branch-write test is not clean.** I do not change the verdict for it: the notice
-comes after the command has gone through, and by the detector's design it should cost the
-agent one more reply. It is a defect in the shared detector to fix, not a change of design.
-*inferred*
+**An earlier draft also said "needs redesign", for a different reason.** It measured against
+"the forge refuses it", a level the assessor had proposed. The maintainer's standard replaces
+that level, and nothing on the server is part of the verdict now.
 
-**An earlier draft of this document said "needs redesign".** It measured against "the forge
-refuses it", a level the assessor had proposed. The maintainer's standard replaces that level.
-The facts about the server are unchanged.
-
-**Porting recommendation: port** the rules and the reminders, to parity. *inferred* Test the
+**Porting recommendation: port** the rules and the reminders, to parity, fixing the
+detector's false alarms before another client carries it. *inferred* Test the
 installed baseline and the intended `main` baseline separately, as the second assessor asks.
 For a second client parity means: the rules reach it at start and after a context reset; each
 reminder above that fires on Claude Code fires on it, and is shown to fire; the right path
