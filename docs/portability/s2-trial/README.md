@@ -58,7 +58,8 @@ always fails, where every cell read `ERR`.
 The pre-merge review also found the harness building each case's command list one line at
 a time, which would have split a two-line command in two. No earlier case had one.
 
-Also not preserved: the diff of the installed `git-detect.sh` against `main`, the read of the
+Also not preserved: the runs of the filename gate alone with made-up hook input, which the
+script here does not make; the diff of the installed `git-detect.sh` against `main`, the read of the
 repository's GitHub settings, and the fetch of GitHub's two documentation pages.
 
 Case output is not kept: it holds machine paths and session ids.

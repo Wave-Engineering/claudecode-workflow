@@ -111,8 +111,8 @@ of commits scanned is the set the policy means.
 
 ## What was tried
 
-Each result below was the same in the last two runs. *tested (client), effect checked, two
-runs.* The [harness notes](s2-trial/README.md#what-is-not-preserved) say what the earlier
+Each client result below was the same in the last two runs: *tested (client), effect
+checked, two runs.* A result labelled otherwise says how it was tested. The [harness notes](s2-trial/README.md#what-is-not-preserved) say what the earlier
 runs covered.
 
 Every hook notes when it starts. It started in every case that expected it to, including
