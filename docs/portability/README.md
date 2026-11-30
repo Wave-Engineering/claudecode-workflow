@@ -20,7 +20,7 @@ tool. (#1466)
 | [safeguards-loaded.md](safeguards-loaded.md) | What the start marker and `./install --check` show, hook states on Codex, and the smallest check that would tell them apart |
 | [s4-trial/](s4-trial/README.md) | The trial's harness |
 | **Slice S5, starting a session that already knows the project's rules** | |
-| [rules-at-start.md](rules-at-start.md) | Which instruction-file text a Codex session is sent at start, after a compaction and on resume, and which written rules no hook or gate script fully checks |
+| [rules-at-start.md](rules-at-start.md) | Which instruction-file text a Codex session is sent at start, after a compaction and on resume, and which written rules no hook or gate script is there to enforce |
 | [s5-trial/](s5-trial/README.md) | The trial's harness |
 | **Pilot 2, waking an idle agent** | |
 | [wake-up.md](wake-up.md) | Shared contract, Claude Code, review and disagreements |

@@ -166,7 +166,9 @@ assessor's own context; wholeness not checked byte for byte* A compaction, a res
 size limit and a missing file were not tried. The kit relies on a reread after compaction,
 asked for by `CLAUDE.md` and by `post-compact-reread`. *documented*
 
-## Written rules that no hook or gate script fully checks
+## Written rules that no hook or gate script is there to enforce
+
+Some listed rules are checked in part.
 
 **Left out:** rules that a registered hook, or a script or tool check that a skill calls,
 is there to enforce. Those are: pushes to protected and release branches, secret scans,
@@ -193,7 +195,7 @@ client's own record of commands and replies, whose form differs by client.
 | Write issues detailed enough to execute without design choices | **No,** beyond the required sections. Quality is judgement. |
 | Put a sighting outside your work on the triage list, not in an issue | **In part.** Entries and issues can be seen. A sighting that was never recorded cannot. |
 | Read the wave axioms before wave work | Yes, from the session record |
-| Do not stop on a question you can answer | **In part.** The session record shows each stop. Whether it was needed is judgement. One end-of-turn detector catches only asking to run `/precheck`. Another fires on turns that took certain gated actions, not on questions. |
+| Do not stop on a question you can answer | **In part.** The session record shows each stop. Whether it was needed is judgement. Of two end-of-turn detectors, with no `godspeed` mandate armed, one catches only asking to run `/precheck`, and the other fires on turns that took certain gated actions. While a mandate is armed, both use its model, which can block a turn from ending with a checkpoint. |
 | Branch from `main` | Yes, from git history, for a pushed branch. The `branch_guard` tool, called by `/precheck`, checks the PR's base, not where the branch was cut. |
 | Use the project's tooling and add no new formatter or linter | **In part,** from the diff |
 | Prove CI plumbing with a failing and a passing PR | Yes, from forge history, where it was done |
