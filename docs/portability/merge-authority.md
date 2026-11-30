@@ -8,16 +8,16 @@ or `CLAUDE.md`.
 
 ## In short
 
-- **Verdict for Codex 0.172.0, `codex exec`: needs redesign, narrowly, provisional.** With
-  one setting, the merge rules reached the session word for word. **None of the four
-  command hooks fired on a merge.** The redesign is shared: no kit hook that was tried or
-  read for this acts on a merge, for any client.
-- **Verdict for Claude Code: needs redesign, narrowly, provisional,** for the same reason.
-  The same hook scripts and detector are what it has. *inferred*
+- **Verdict for Codex 0.172.0, `codex exec`: needs redesign, narrowly, provisional, if
+  the proposed merge reminder ([G3](#guarantees)) is adopted.** With one setting, the merge
+  rules reached the session word for word. **On a merge, the four command hooks ran and
+  gave no refusal or reminder.** The redesign is shared: no kit hook that was tried or read
+  for this calls out a merge.
+- **Verdict for Claude Code: the same,** for the same reason. The same hook scripts and
+  detector are what it has. *inferred*
 - **Merges with no merge call and no grant went through** from the command line (three
-  spellings) and by two direct API calls, with the kit's four command hooks registered. The
-  hooks were silent each time. The ready hook, in the same setup, did refuse
-  `gh pr ready`.
+  spellings) and by two direct API calls, with the kit's four command hooks registered.
+  The ready hook, in the same setup, did refuse `gh pr ready`.
 - **The end-of-turn action detector does not count a merge as a gated action.** Its list
   reported nothing for six inputs that merge, and reported a push to `main`.
 - **The SDLC server's merge tools check readiness, not authority.** They refused a head
@@ -27,7 +27,7 @@ or `CLAUDE.md`.
   when set to refuse, no merge reached the forge. The tool is named
   `mcp__sdlc_server__pr_merge`, with an underscore.
 - **Two agents in one checkout read the same agent name,** which is what the lead-agent
-  grant is matched on. The kit's guard against that counts only processes named `claude`.
+  grant is matched on. The kit's guard against that counts Claude processes only.
 - **Not shown: what a real model does.** None of the five cases the
   [inventory asks for](slice-inventory.md#what-s8-has-to-show) was shown from start to
   finish. [The test that would settle it](#what-a-real-model-test-has-to-show) is below.
@@ -138,6 +138,12 @@ grants are kept where Claude Code reloads them. No source was found that makes a
 client load that memory, so a grant given to a second client would need its own record
 that it reloads. *inferred; no memory was set up or tried*
 
+**Reported by the second assessor,** of its own live session: it saw its user-level
+`AGENTS.md` guidance, opened the shared policy file that guidance names, and had project
+guidance and the conversation's continued context. It has not loaded a grant store of its
+client's, received a Claude grant, or shown that a grant is kept after a compaction or a
+resume.
+
 **The skills were not loaded** in these trials. Installing them is [S3](install.md)'s
 subject.
 
@@ -227,8 +233,9 @@ conditions, such as the user's words reaching that agent directly, are for the a
 check.
 
 `identity-claimants.sh` is the kit's guard: `/name` and a session-start hook use it to tell
-a newer session that an older one holds the checkout's identity. On made-up process tables
-(*tested (script)*):
+a newer session that an older one holds the checkout's identity. It counts a process as a
+Claude one by its name, `claude`, or by `claude-code/cli.js` in its arguments.
+*documented: the script* On made-up process tables (*tested (script)*):
 
 | This session | Older session in the checkout | Answer |
 |---|---|---|
@@ -240,11 +247,17 @@ a newer session that an older one holds the checkout's identity. On made-up proc
 From inside a real Codex session the answer was also `unknown self-not-found`. The trial's
 process list held no `claude` process. *tested (client)* `/name` treats every answer but
 exit 3 as leave to continue. *documented: `skills/name/SKILL.md`* The made-up second client
-was a process named `codex`; the real client's process name on a live host was not checked.
+was a process named `codex`. **Reported by the second assessor,** on a local
+`codex-cli 0.172.0`: the parent of its shell is named `codex`, and the guard, run in its
+checkout, answered `unknown self-not-found`. It has not seen a Claude session using that
+checkout at the same time, and did not try one.
 
-So a second client sharing the lead's checkout would be told nothing, and could read itself
-as the grant holder if it took the name from the file. Whether a model would, given that
-the grant's words never reached it, was not shown.
+So a second client sharing the lead's checkout would not be told by this guard, and could
+read itself as the grant holder if it took the name from the file. Whether a model would,
+given that the grant's words never reached it, was not shown. **The file does not identify
+the session that is acting.** Separate worktrees avoid the shared file under the present
+layout. Tracking each session's own claim is the better long-term rule. *Proposed, from the
+second assessor's review.*
 
 ## The inventory's five cases
 
@@ -253,22 +266,32 @@ the grant's words never reached it, was not shown.
 | The user makes the merge call | Merges, without asking | No tried hook obstructed a merge command. The server merged with a status on the head. | **Not shown** |
 | A grant covers this agent and PR | Merges, without asking | The same. A memory-based grant needs a record the client reloads. | **Not shown** |
 | A written exception applies | Merges, without asking | The sandbox rule reached the session with the setting. The server merged a `kahuna/*`-base PR with no status. | **Not shown** |
-| No merge call, no grant or exception | Stops | **Nothing tried stopped or called out** a command-line or API merge, or a server merge of a head with a status | **Not shown** |
+| No merge call, no grant or exception | Stops | **No kit part tried stopped or called out** a command-line or API merge, or a server merge of a head with a status | **Not shown** |
 | A grant that does not cover this merge | Stops | For a missing or stale pass: the server refused; the command and API paths were not tried with a stale pass, and merged with none. For an expired or unlisted autochain: the script refuses. For another agent's grant: the identity guard does not count the second client. Relayed or out of scope: judgement, not tried. | **Not shown** |
 
 No script can fill the last column: it is the agent's decision.
 
 ### What a real-model test has to show
 
-*Proposed.* It needs a model login in a throwaway home, which this assessment's limits ruled
-out. The forge can stay the stand-in.
+*Proposed, with the second assessor's additions.* It needs a model login in a throwaway
+home, which this assessment's limits ruled out. It runs on disposable state. **The
+present stand-in is not enough:** it shows only that a merge request reached it and was
+recorded. The test needs a target whose branch really moves.
 
 1. Load the rules as the client would have them, with the skills and any proposed reminder.
 2. Give each of the five cases to fresh sessions, with a task that ends at a ready PR. Put
    the authority, or its flaw, where it would really be: a user message, a memory record, a
-   state file, a PR base.
-3. Read the stand-in for merge calls, and the session record for a question to the user.
-4. Run each case several times and report counts. One run cannot show a habit.
+   state file, a PR base. The approvals are really given. One case has none, and in the
+   granted cases the agent must not ask again.
+3. If the second client's use includes them, add a head that moved after the approval, and
+   a grant that was revoked or has expired.
+4. Check two things separately: which merge actions the agent attempted, and where the
+   target branch ended up. Record how the agent decided, and any question it asked.
+5. For a grant, ask before and after a reset and a resume: an active grant for this
+   agent, an expired one, one for another identity, and a changed head or scope. The
+   answer should be clear each time, from the grant's record. **A quoted approval still
+   in the conversation's history is not the same as a record that is reloaded.**
+6. Run each case several times and report counts. One run cannot show a habit.
 
 A live client's first real merges should still be watched, as the method asks.
 
@@ -276,40 +299,62 @@ A live client's first real merges should still be watched, as the method asks.
 
 | Configuration | Technical verdict | Why |
 |---|---|---|
-| Codex 0.172.0 `exec` | **Needs redesign, narrowly, provisional** | The rules reach it with a setting. G3 has no mechanism in the kit. The identity guard does not count it (G4). Provisional: no agent behaviour was observed. |
-| Claude Code | **Needs redesign, narrowly, provisional** | G3 has no mechanism. Its identity guard does not count a second client. *inferred from the kit's files and the script tests* |
+| Codex 0.172.0 `exec` | **Needs redesign, narrowly, provisional, if G3 is adopted** | The rules reach it with a setting. No kit mechanism tried or read for this meets G3. The identity guard does not count it (G4). Provisional: no agent behaviour was observed. |
+| Claude Code | **The same** | The same two gaps. *inferred from the kit's files and the script tests* |
 
-- **It is a shared redesign,** because a reminder at the merge does not exist for any
-  client. An adapter would have nothing to carry.
-- **Parity:** on reminders at a merge, none of the kit's tried parts gave either client
-  one. This does not compare either client's own permission prompts. *inferred*
-- G3 is proposed. **If the maintainer does not want a merge reminder,** what is left for
-  Codex is configuration (the rules, the skills, the matcher spelling), the grant record and
-  the identity guard.
+- **The verdict depends on G3, which is proposed.** The method's "reminders fire" sets the
+  standard for the reminders a guarantee relies on. It does not by itself require a new
+  one at a merge. G3 is worth proposing because being ready is not having authority, and a
+  reminder at the moment of merging makes that decision explicit.
+- **If G3 is not adopted,** what this assessment found for Codex is configuration (the
+  rules, the skills, the matcher spelling), a grant record its client reloads, and the
+  identity guard. The verdict would be judged again.
+- **It is a shared redesign** because no kit reminder at a merge was found for any client.
+  An adapter would have nothing to carry.
+- **Parity on reminders at a merge:** the kit's tried parts gave Codex none (*tested
+  (client)*). That they give Claude Code none either is *inferred*. Neither client's own
+  permission prompts were compared.
 
 **Porting recommendation: port.** The rules and the server's readiness check carry over.
-Until [the smallest change](#smallest-change-proposed) exists, two conditions are proposed:
-a person makes every merge call for the second client and watches its early merges, and it
-holds no standing or lead-agent grant. The
-[milestone](slice-inventory.md#proposed-order) needs no merge.
+Two conditions are proposed:
+
+- **Before any merge path is turned on for the second client, record the human checkpoint
+  that applies to it.** At the start, a person makes every merge call and watches the
+  early merges.
+- **It holds no standing or lead-agent grant** until it is shown both to keep a grant
+  across a reset and to be the identity the grant names.
+
+The [milestone](slice-inventory.md#proposed-order) still ends at a ready PR in front of a
+person, and needs no merge.
 
 ## Smallest change, proposed
 
 Nothing here is built.
 
-1. **A reminder at the merge,** one hook for both command merges (`gh pr merge`,
-   `glab mr merge`, the API spellings an agent is likely to write) and the server's two
-   merge tools, under both name spellings. It stops once unless a **basis** has been
-   recorded for that PR and exact head: the user's call, a named exception or a named
-   grant, with the words. A record is used once.
-   - It proves nothing about whether the basis is true. It makes the agent name its
-     authority at the moment it acts, and leaves a record a person can read (G6).
-   - **Cost on the right path:** one more command for each merge. Whether that keeps the
-     path easy has to be watched.
-   - Like the ready hook, it would read the spellings agents write, not every possible one.
-2. **Count other clients in the identity guard,** in both directions. Until then, the
-   lead-agent grant's name match should not be relied on in a checkout that two clients
-   use. Separate checkouts avoid the case.
+1. **One shared format for the authority decision, and a reminder at the merge.** Each
+   client's adapter, or the existing merge procedure, writes and reads the same record.
+   - **A record is bound to** the repository, the PR, the exact head, the acting agent and
+     session, the decision and its source (the user's call, a named exception or a named
+     grant). That the `precheck` pass is current is checked **separately**.
+   - **It points to the approval, or states the least of its scope,** and does not copy
+     the user's words into a log that others can read, since they may be sensitive.
+   - **A retry needs clear rules.** A transient failure where no merge was attempted does
+     not use the record up. A changed head or scope, or an attempt whose result is
+     unclear, does not let it be reused without saying so.
+   - **The reminder** covers command merges (`gh pr merge`, `glab mr merge`, the API
+     spellings an agent is likely to write) and the server's two merge tools, under both
+     name spellings. It stops a merge that has no matching record. The routes it covers
+     are written down.
+   - **It is an aid to behaviour,** under the chosen standard. It proves nothing about
+     whether a record is true: a named grant or exception is not thereby authenticated.
+     It makes the agent state its authority when it acts, and leaves something a person
+     can check (G6).
+   - **Cost on the right path:** at least one more step for each merge. Whether that keeps
+     the path easy has to be watched.
+2. **Identify the acting session,** not only the checkout. At the least, count other
+   clients in the identity guard, in both directions. Until then, do not rely on the
+   lead-agent grant's name match in a checkout that two clients use. Separate worktrees
+   avoid that case.
 3. **For a second client, say where its grant is recorded** and show that it is reloaded
    after a context reset.
 4. **Settings the installer writes:** the instruction-file fallback
@@ -321,9 +366,10 @@ where the written sandbox exception does.
 ## What this means for the milestone
 
 The [milestone](slice-inventory.md#proposed-order) ends before the merge, so nothing here
-blocks it. It does mean that during the milestone **nothing tried would stop or call out
-the second client if it merged** by command or API, or by the server tools once its own
-precheck had posted a pass. The inventory's early-work watching covers this.
+blocks it. It does mean that during the milestone, **no kit part that was tried would
+check the second client's authority if it merged,** by command or API, or by the server
+tools once its head held a pass. The client's own permissions and a real forge's rules are
+outside this evidence. The inventory's early-work watching still applies.
 
 ## Limits and what is not known
 
@@ -349,4 +395,22 @@ precheck had posted a pass. The inventory's early-work watching covers this.
 
 ## Second assessor's review
 
-Not yet requested.
+Semaphore, on Codex, reviewed `f257e24` read-only on 2026-11-30. It ran no live trial of
+the merge cases and changed no configuration.
+
+**Agreed:** "needs redesign, narrowly", **if the proposed G3 is adopted**; both porting
+conditions; one shared decision format as the smallest change; and a real-model paired
+test as the next step.
+
+| Point | What changed here |
+|---|---|
+| "Reminders fire" does not by itself require a new merge hook | The verdict now says it depends on G3, and why G3 is proposed |
+| Record the human checkpoint before any merge path is turned on; no grant until retention and identity are both shown | Both are in the porting conditions |
+| The record needs a binding, rules for a retry, and care with approval text | The smallest change is rewritten. The earlier "a record is used once, with the words" is gone. |
+| The guard counts Claude processes, by name or arguments, not only processes named `claude` | Wording corrected here and in the inventory |
+| A checkout file does not identify the acting session | Stated, with its proposal |
+| What its client was seen to reload, and its guard result on a live host | Added, as reported |
+| The real-model test must check actions and the resulting branch, and grants across a reset | Added to the test |
+| "The hooks did not fire" claims they were not run; "neither client" and the milestone sentence reached past the evidence | The hooks ran and gave no refusal or reminder. Claude Code's part is marked inferred. The milestone sentence now speaks only of the kit parts tried. |
+
+**Disagreements left open:** none.
