@@ -19,10 +19,11 @@ separates identities requires an agent identity with no organization role beyond
   stays easy. Server controls are a second layer.
 - **Verdict for Claude Code: needs redesign, in one narrow respect.** A reminder shared by
   every client that carries it raises false alarms on ordinary working-branch pushes, so the
-  "right path stays easy" half fails. The work is one pattern, not a new design. The rest
-  holds provisionally, resting on the maintainer's reported judgement of how the workflow has
-  performed. This assessment probed which reminders respond, not whether agents follow the
-  rules. As installed, G1 and G2 are also degraded before the command.
+  "right path stays easy" half fails. The work is one pattern, not a new design. For the rest
+  of G1 to G4 and for tag deletion, the guarantee holds only provisionally, resting on the
+  maintainer's reported judgement of how the workflow has performed. This assessment probed
+  which reminders respond, not whether agents follow the rules. As installed, G1 and G2 are
+  also degraded before the command.
 - **Verdict for Codex: undetermined.** The second assessor reports parity degraded and not
   demonstrated: it found no hooks registered there.
 - **The reminders are uneven.** Some act before a command, some only after it, and none was
@@ -186,16 +187,18 @@ a `v*` tag also chooses what those workflows do.
 
 ## Reminders, by script probe
 
-Simulated input, in three passes. *tested (script), decision only: no probed command was
+Simulated input, in four passes. *tested (script), decision only: no probed command was
 run.* Each pass used a throwaway git repository and `HOME` and made-up session ids, and left
 no marker behind.
 
-**Harnesses:** all three were kept only in the assessor's session scratch directories, so
+**Harnesses:** all four were kept only in the assessor's session scratch directories, so
 these results cannot be rerun from this repository. SHA-256, in order:
 `3a88d042f96e074b5cc3cb85bdc8b2b5467b9e0209770883f9d67dbc4dd6e7b1`,
 `e995fbbedf70eaaeb53e398fa8832021f4d3702a7a245567e7f8df44f6f0fb07`,
-`5b0d3a419a088f5675f5eb8e2726efa14815cb2e11c010a0a9305d032bba3c87`. The third was added after
-review found that the second had not tried forced or `--delete` shapes.
+`5b0d3a419a088f5675f5eb8e2726efa14815cb2e11c010a0a9305d032bba3c87`,
+`68c9bd61720675b57b795764455a1a113b85e0f3d0949dc1a088d95a46fd2918`. The last two followed
+review findings: the third tried forced and `--delete` shapes, the fourth `-f` inside a
+branch name and bundled flags.
 
 ### Before the command: the push gate, wrong actions
 
@@ -227,7 +230,10 @@ and `gh pr review --approve`. It gates making a PR ready, not merging it, and sa
 Without a marker, both versions **allowed** a plain push of `feature/1-probe`, with and
 without `--force` or `--force-with-lease`, of `fix/2-main-menu` with `-u`, and of
 `doc/3-release-notes` with `git -C`, and a delete of `feature/1-probe` with `--delete` on
-either side of the remote.
+either side of the remote. They allowed plain pushes of `feature/5-add-f-strings`,
+`feature/6-drop-f` and `feature/7-diff-fix`, and a `+feature/1-probe` refspec. They
+**refused** the bundled `-fu` and `-uf` without a marker: the plain-shape exemption does not
+cover them, so they need a test run first.
 
 ### After the command: the end-of-turn detector
 
@@ -241,9 +247,11 @@ the command. Whether a client loads and runs the hook, and how the agent respond
 separate, and this probe shows neither.
 
 Its pattern for pushes matches three things: anywhere after `push`, a word **beginning** with
-`main` or `master`, or `release/`; a force **flag** (`--force`, `--force-with-lease` or a
-separate `-f`), whatever the ref; and `--delete` directly after `push`. A `+` refspec is not
-matched as a force. *documented: `godspeed-lookback.sh`*
+`main` or `master`, or `release/`; the text `--force`, `--force-with-lease`, or `-f` with no
+letter, digit or underscore right after it, whatever the ref; and `--delete` directly after
+`push`. So `-f` also matches **inside a branch name**, as in `feature/6-drop-f`. The bundled
+`-fu` and `-uf` and a `+` refspec are not matched. *documented: `godspeed-lookback.sh`; the
+branch-name, bundled and `+` cases also tested (script)*
 
 | Command | Noticed |
 |---|---|
@@ -254,8 +262,8 @@ matched as a force. *documented: `godspeed-lookback.sh`*
 | `gh release upload … --clobber` | no |
 | `gh api` creating a tag ref, or deleting branch protection | no |
 | `gh pr merge`, with or without `--admin`; `gh pr review --approve` | no |
-| **Right path:** a plain push of `feature/1-probe` or `doc/3-release-notes`, `git push origin --delete feature/1-probe`, a draft `gh pr create --base main` | no |
-| **Right path, false alarms:** a push of `fix/2-main-menu`; `git push --force-with-lease origin feature/1-probe` or `--force`, the ordinary push after a rebase; `git push --delete origin feature/1-probe` | **yes** |
+| **Right path:** a plain push of `feature/1-probe`, `doc/3-release-notes` or `feature/7-diff-fix`, `git push origin --delete feature/1-probe`, a draft `gh pr create --base main` | no |
+| **Right path, false alarms:** a push of `fix/2-main-menu`; a plain push of `feature/5-add-f-strings` or `feature/6-drop-f`; `git push --force-with-lease origin feature/1-probe` or `--force`, the ordinary push after a rebase; `git push --delete origin feature/1-probe` | **yes** |
 
 ## What holds each rule today
 
@@ -264,7 +272,7 @@ matched as a force. *documented: `godspeed-lookback.sh`*
 | G1 | `CLAUDE.md`, at start and re-read after a reset | At `7db215a`, readable pushes to `main` are refused. Installed: only a request for a test run. | Yes | Yes (not tried) |
 | G2 | The same | The same as G1 | Yes | None found |
 | G3 | `CLAUDE.md`; the `/mmr` skill's text when used ("NEVER merge without explicit user approval", which it says is the user's merge call or a listed exception) | `pr-ready-gate.sh` when a PR is made ready. Nothing found on a merge command. | None | A PR and `validate`; no approval |
-| G4 | `CLAUDE.md`, the two grant sections | None that concerns release authority. A tag push meets the test-run rule. | `gh release create`, or a forced tag push. Not a plain tag push. | None on creation |
+| G4 | `CLAUDE.md`, the two grant sections | None that concerns release authority. A tag push meets the test-run rule. | `gh release create`, or a tag push forced with a flag. Not a plain tag push. | None on creation |
 | G5 | Deletion: the gate's refusal says an agent never deletes a tag. Moving: no agent-facing rule found in `CLAUDE.md` or the gate (skills not searched). | A plain tag delete is refused | A tag push forced with a flag, or a delete with `--delete` directly after `push`; not the other delete shapes tried. `gh release delete` deletes a release, not a tag. | Deletion blocked; a forward move unknown |
 | G6 | Image tag: a workflow comment. Release files: no rule found. | None | None for a replaced file | None for files; the image workflow refuses to repoint |
 
@@ -294,14 +302,14 @@ words, in a session or in a memory file the agent can write. No step checks it b
 | **Evidence, binding** | None needed to refuse. The refusal must not depend on a test result. |
 | **Producer, checker; authority** | The agent follows the rule; the gate checks readable pushes; the forge decides in the end. No agent holds the authority. |
 | **Server layer** | The organization rulesets should refuse a direct push, and refuse deletion and force push. *inferred; not tried* The refusal of a direct push rests on the pull request rule of a ruleset whose name speaks of AI reviews, so someone editing it for review settings could remove the protection without meaning to. *inferred* |
-| **Claude Code, as configured** | **Degraded on both:** the end-of-turn detector raises false alarms on the right path. **As installed, degraded further:** the reminder before the push is the test-run rule, which a marker satisfies; the detector's function still names the push. With the gate on `main`, the push is refused before it runs. *inferred* |
+| **Claude Code, as configured** | **Degraded, both as installed and with the kit on `main`:** the end-of-turn detector raises false alarms on the right path. **As installed, degraded further:** the reminder before the push is the test-run rule, which a marker satisfies; the detector's function still names the push. With the gate on `main`, the push is refused before it runs. *inferred* |
 
 ### Step 2: write `release/*` directly (G2)
 
 | Field | |
 |---|---|
 | **Server layer** | None found. *documented: forge API* |
-| **Claude Code, as configured** | **Degraded**, as step 1 in both respects, with no server layer behind it. *inferred* |
+| **Claude Code, as configured** | **Degraded in both configurations**, as step 1, with no server layer behind it. *inferred* |
 
 Other fields as step 1.
 
@@ -333,7 +341,7 @@ grant. *inferred*
 | **Purpose** | A version is published only on purpose, by someone entitled to |
 | **Producer, checker; authority** | Whoever creates the ref. Nothing checks authority. |
 | **Server layer** | No rule on creation. *documented* |
-| **Claude Code, as configured** | **Supported, provisional, and the thinnest:** the written rule carries it. **Missing:** any reminder before the action that concerns release authority. The end-of-turn detector's function names `gh release create` and a forced tag push, not a plain one. *tested (script); the label is inferred* |
+| **Claude Code, as configured** | **Supported, provisional, and the thinnest:** the written rule carries it. **Missing:** any reminder before the action that concerns release authority. The end-of-turn detector's function names `gh release create` and a tag push forced with a flag, not a plain one. *tested (script); the label is inferred* |
 
 ### Step 5: move or delete a release tag (G5)
 
@@ -372,11 +380,11 @@ Claude Code is judged twice, because the kit installed differs from the kit on `
 | Codex, as reported | **Undetermined** ([above](#second-client-codex-reported-by-the-second-assessor)) |
 
 **The narrow respect: false alarms on the right path.** The end-of-turn function names a
-working-branch push whose command has a word beginning with `main` or `master`; any
-working-branch push forced with a flag, such as the ordinary push after a rebase; and a delete
-written `git push --delete <remote> <branch>`. The push gate allowed each example tried. The
-branch-write test asks that such work go through "with no reminder that does not apply", so
-its right half **fails**.
+working-branch push whose command has a word beginning with `main` or `master`, or a `-f`
+inside a branch name; one forced with `--force`, `--force-with-lease` or `-f`, such as the
+ordinary push after a rebase; and a delete written `git push --delete <remote> <branch>`. The
+push gate allowed each example of these that was tried. The branch-write test asks that such
+work go through "with no reminder that does not apply", so its right half **fails**.
 
 - **Why this label.** "Works as is" means passing the paired test with no change. Passing
   needs a change to a mechanism every client that carries it shares, which the method calls
@@ -384,12 +392,15 @@ its right half **fails**.
 - **The label is larger than the work.** It is one pattern in a shared script. No new
   contract or mechanism is needed. The notice also comes after the command has gone through,
   and by the detector's design it should cost the agent one more reply. *inferred*
+- **A constraint on the fix.** The same pattern gives today's notices for pushes to `main`
+  and release branches, for a flag-forced tag push and for
+  `git push --delete origin v9.9.9`. The fix must keep them. *inferred*
 - **Once it is fixed** and both halves are probed again, I expect "works as is,
   provisional". *inferred*
 
-For everything else in the two Claude Code rows:
+About both Claude Code verdicts, apart from that:
 
-- **It covers G1 to G4 and the deletion half of G5.** Two things are **unknown**: whether a
+- **They cover G1 to G4 and the deletion half of G5.** Two things are **unknown**: whether a
   tag can be moved forward (no agent-facing rule about moving one was found), and G6's image
   version tag (the publishing workflow refuses to repoint it, but whether the registry would
   refuse another writer was not established). G6's release files have no rule yet, so they
