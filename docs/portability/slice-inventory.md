@@ -153,16 +153,20 @@ protected branches, release branches and tags, and any separate forge identities
 or clients, which come after that release if they come at all. S1 was first on the path
 before that decision.
 
-What any client given the same credential meets until then, in this repository:
+What this repository's server stops and does not stop until then, which any client given the
+same credential meets:
 
-- Pilot 1 found that the push hook let updates through once its marker existed. Since #1468
-  it refuses protected-branch updates it can read, which is only a plain push command.
-- Pilot 1 also reported a forge bypass, which was
+- Pilot 1 reported a forge bypass, which was
   [corrected](push-gate-babelfish.md#4-keep-protected-refs-safe): a direct push to `main`
   should be refused (inferred, not tried), but the server has let one account open and merge
   its own PR with no review (seen on 2026-11-29).
 - None of the rulesets read restricts creating a `v*` tag or writing to `release/*`
   (inferred, not tried).
+
+**Client hooks do not come with a credential.** Pilot 1 found that the push hook let updates
+through once its marker existed. The refusal of readable protected-branch pushes added by
+#1468 (a plain push command only) is on `main` and was not in the assessed install, and the
+second assessor reports no hooks registered on its client.
 
 [S1's assessment](protected-refs.md) has the detail.
 

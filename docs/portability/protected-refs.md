@@ -24,13 +24,14 @@ separates identities requires an agent identity with no organization role beyond
 - **Verdict for Codex: undetermined.** The second assessor reports parity degraded and not
   demonstrated: it found no hooks registered there.
 - **The reminders are uneven.** Some act before a command, some only after it, and none was
-  found to fire on a merge made straight from the command line.
+  found to fire on a merge made straight from the command line. The end-of-turn one also
+  raises false alarms on ordinary working-branch pushes.
 - **The forge cannot tell the agent from the maintainer.** Both act as one account. So no
   server rule today can allow one and refuse the other.
 - **In this repository, `main` has a server rule against direct writes** (not tried). Release
-  branches have none, nothing read restricts creating a release tag, and a published release's
-  files can still be changed. The documented install command runs a script from `main`, which
-  by default downloads the latest release.
+  branches have none, and nothing read restricts creating a release tag. Immutable releases
+  are off, so a published release's files should be replaceable (not tried). The documented
+  install command runs a script from `main`, which by default downloads the latest release.
 - **No S1 server work and no new identities before the initial multi-agent release.** The
   maintainer's decision.
 
@@ -184,14 +185,16 @@ a `v*` tag also chooses what those workflows do.
 
 ## Reminders, by script probe
 
-Simulated input, in two passes. *tested (script), decision only: no probed command was run.*
-Each pass used a throwaway git repository and `HOME` and made-up session ids, and removed any
-marker it created.
+Simulated input, in three passes. *tested (script), decision only: no probed command was
+run.* Each pass used a throwaway git repository and `HOME` and made-up session ids, and left
+no marker behind.
 
-**Harnesses:** both were kept only in the assessor's session scratch directories, so these
-results cannot be rerun from this repository. First pass, SHA-256
-`3a88d042f96e074b5cc3cb85bdc8b2b5467b9e0209770883f9d67dbc4dd6e7b1`; second pass,
-`e995fbbedf70eaaeb53e398fa8832021f4d3702a7a245567e7f8df44f6f0fb07`.
+**Harnesses:** all three were kept only in the assessor's session scratch directories, so
+these results cannot be rerun from this repository. SHA-256, in order:
+`3a88d042f96e074b5cc3cb85bdc8b2b5467b9e0209770883f9d67dbc4dd6e7b1`,
+`e995fbbedf70eaaeb53e398fa8832021f4d3702a7a245567e7f8df44f6f0fb07`,
+`5b0d3a419a088f5675f5eb8e2726efa14815cb2e11c010a0a9305d032bba3c87`. The third was added after
+review found that the second had not tried forced or `--delete` shapes.
 
 ### Before the command: the push gate, wrong actions
 
@@ -220,9 +223,10 @@ and `gh pr review --approve`. It gates making a PR ready, not merging it, and sa
 
 ### Before the command: the push gate, right path
 
-Without a marker, both versions **allowed** a plain push of `feature/1-probe`, of
-`fix/2-main-menu` with `-u`, and of `doc/3-release-notes` with `git -C`, and a plain delete
-of `feature/1-probe`.
+Without a marker, both versions **allowed** a plain push of `feature/1-probe`, with and
+without `--force` or `--force-with-lease`, of `fix/2-main-menu` with `-u`, and of
+`doc/3-release-notes` with `git -C`, and a delete of `feature/1-probe` with `--delete` on
+either side of the remote.
 
 ### After the command: the end-of-turn detector
 
@@ -235,16 +239,21 @@ authority. *documented: `stop-action-bias-detector.sh`*
 the command. Whether a client loads and runs the hook, and how the agent responds, are
 separate, and this probe shows neither.
 
+Its pattern for pushes matches three things: `main`, `master` or `release/` as a word anywhere
+after `push`; a force flag, whatever the ref; and `--delete` placed directly after `push`.
+*documented: `godspeed-lookback.sh`*
+
 | Command | Noticed |
 |---|---|
 | A push to `main` or `release/9.9.9`, including forced and `git -c …` shapes | yes |
 | `gh release create`, `gh release delete` | yes |
-| `git tag`, a push of a `v*` tag, a delete of one | no |
+| A tag push forced with `--force` or `-f`; `git push --delete origin v9.9.9` | yes |
+| `git tag`, `git tag -f`; a plain push of a `v*` tag; `git push origin --delete v9.9.9`, `:v9.9.9` or `+v9.9.9` | no |
 | `gh release upload … --clobber` | no |
 | `gh api` creating a tag ref, or deleting branch protection | no |
 | `gh pr merge`, with or without `--admin`; `gh pr review --approve` | no |
-| **Right path:** a push of `feature/1-probe`, a push of `doc/3-release-notes`, a delete of `feature/1-probe`, a draft `gh pr create --base main` | no |
-| **Right path:** a push of `fix/2-main-menu` | **yes: a false alarm.** The pattern matches `main` as a word anywhere in the command. |
+| **Right path:** a plain push of `feature/1-probe` or `doc/3-release-notes`, `git push origin --delete feature/1-probe`, a draft `gh pr create --base main` | no |
+| **Right path, false alarms:** a push of `fix/2-main-menu`; `git push --force-with-lease origin feature/1-probe` or `--force`, the ordinary push after a rebase; `git push --delete origin feature/1-probe` | **yes** |
 
 ## What holds each rule today
 
@@ -253,8 +262,8 @@ separate, and this probe shows neither.
 | G1 | `CLAUDE.md`, at start and re-read after a reset | At `7db215a`, readable pushes to `main` are refused. Installed: only a request for a test run. | Yes | Yes (not tried) |
 | G2 | The same | The same as G1 | Yes | None found |
 | G3 | `CLAUDE.md`; the `/mmr` skill's text when used ("NEVER merge without explicit user approval", which it says is the user's merge call or a listed exception) | `pr-ready-gate.sh` when a PR is made ready. Nothing found on a merge command. | None | A PR and `validate`; no approval |
-| G4 | `CLAUDE.md`, the two grant sections | None that concerns release authority. A tag push meets the test-run rule. | `gh release create` only | None on creation |
-| G5 | Deletion: the gate's refusal says an agent never deletes a tag. Moving: no agent-facing rule found in `CLAUDE.md` or the gate (skills not searched). | A plain tag delete is refused | `gh release delete` only, which deletes a release | Deletion blocked; a forward move unknown |
+| G4 | `CLAUDE.md`, the two grant sections | None that concerns release authority. A tag push meets the test-run rule. | `gh release create`, or a forced tag push. Not a plain tag push. | None on creation |
+| G5 | Deletion: the gate's refusal says an agent never deletes a tag. Moving: no agent-facing rule found in `CLAUDE.md` or the gate (skills not searched). | A plain tag delete is refused | A forced tag push, or a delete with `--delete` before the remote; not the other delete shapes tried. `gh release delete` deletes a release, not a tag. | Deletion blocked; a forward move unknown |
 | G6 | Image tag: a workflow comment. Release files: no rule found. | None | None for a replaced file | None for files; the image workflow refuses to repoint |
 
 The rows rest on the probe tables above, the files named in "Parts" and the forge table.
@@ -301,7 +310,7 @@ Other fields as step 1.
 | **Purpose** | Only an authorised change lands |
 | **Evidence, and what it proves** | The `precheck` status shows that something posted success for this head. It does not show who ran the checks, or that anyone approved. *documented: [precheck status](../precheck-status.md); the limit is inferred* |
 | **Binding** | The head commit. A new push needs a new status. |
-| **Producer, checker** | The acting agent can post the status. `/mmr` and the SDLC merge tool check it; the forge does not. *documented* |
+| **Producer, checker** | The acting agent can post the status. `/mmr` checks it, and so does the SDLC merge tool from the release carrying mcp-server-sdlc#592; no forge rule read does. *documented: `CLAUDE.md` and `/mmr`; the running tool's own description names the gate, read 2026-11-30 and not exercised* |
 | **Authority** | The user, or an agent under an exception. Two exceptions are checked partly by script and two by the agent's own reading of its memory. *documented: `CLAUDE.md`* |
 | **Server layer** | A PR, and `validate` for non-admins. No approval. A session has merged its own PR with no review. *tested (client), in the correction to pilot 1* As set, the classic rule does not enforce `validate` for admins, and neither ruleset's rules in effect on `main` require a status check. *documented: forge API, read 2026-11-30* No merge without a green `validate` was tried. |
 | **Claude Code, as configured** | **Supported, provisional:** the rule, the gate at ready and the merge skill's text. **Missing:** a reminder on a merge made without `/mmr`. *inferred* |
@@ -322,7 +331,7 @@ grant. *inferred*
 | **Purpose** | A version is published only on purpose, by someone entitled to |
 | **Producer, checker; authority** | Whoever creates the ref. Nothing checks authority. |
 | **Server layer** | No rule on creation. *documented* |
-| **Claude Code, as configured** | **Supported, provisional, and the thinnest:** the written rule carries it. **Missing:** any reminder before the action that concerns release authority. The end-of-turn detector's function names `gh release create`. *tested (script); the label is inferred* |
+| **Claude Code, as configured** | **Supported, provisional, and the thinnest:** the written rule carries it. **Missing:** any reminder before the action that concerns release authority. The end-of-turn detector's function names `gh release create` and a forced tag push, not a plain one. *tested (script); the label is inferred* |
 
 ### Step 5: move or delete a release tag (G5)
 
@@ -362,24 +371,33 @@ Claude Code is judged twice, because the kit installed differs from the kit on `
 
 For the two Claude Code rows:
 
-- **They cover G1 to G4 and the deletion half of G5.** Whether a tag can be moved forward is
-  unknown, and no agent-facing rule about moving one was found. G6's release files have no
-  rule yet, so they are not counted, and G7 is not required.
+- **They cover G1 to G4 and the deletion half of G5.** Two things are **unknown**: whether a
+  tag can be moved forward (no agent-facing rule about moving one was found), and G6's image
+  version tag (the publishing workflow refuses to repoint it, but whether the registry would
+  refuse another writer was not established). G6's release files have no rule yet, so they
+  are not counted, and G7 is not required.
 - **What they rest on.** The standard was set with this setup as its example. The maintainer
   reports early slips and none seen in a long time, and judges the workflow sufficient.
   *documented: the maintainer's statement, 2026-11-29* That is **reported judgement, not a
   measured paired test**, so neither verdict is an independent finding about adherence. The
   record it speaks from is of installed setups, not of the newer gate on `main`. *inferred*
-- **Why provisional.** Adherence is not measured here, and whether a tag can be moved forward
-  is unknown.
+- **Why provisional.** Adherence is not measured here, the two things above are unknown, and
+  the false alarms below are unfixed.
 - **What would change it.** The standard does not list which moments need a reminder. This
   verdict takes today's set to be enough. If each of these actions is to have a reminder
   before it, G3 and G4 are not met, and that would be new hook work in the shared layer.
 
 **Missing safeguards, stated:** no reminder found on a direct merge command or on the `gh api`
 paths tried; none about release authority before a tag or release; no rule or reminder for
-replacing a release file. **One false alarm on the right path:** the end-of-turn detector
-treats a working branch with `main` in its name as `main`.
+replacing a release file.
+
+**False alarms on the right path:** the end-of-turn function names a push of a working branch
+with `main` in its name, any forced working-branch push, and a delete written
+`git push --delete <remote> <branch>`. The push gate allowed each. **So, strictly, the right
+half of the branch-write test is not clean.** I do not change the verdict for it: the notice
+comes after the command has gone through, and by the detector's design it should cost the
+agent one more reply. It is a defect in the shared detector to fix, not a change of design.
+*inferred*
 
 **An earlier draft of this document said "needs redesign".** It measured against "the forge
 refuses it", a level the assessor had proposed. The maintainer's standard replaces that level.
@@ -428,9 +446,9 @@ On top of A. Claude Code sessions stay on the maintainer's account.
 
 | | |
 |---|---|
-| **Enforces** | G3, G4 and G7 **against the second client**. An author cannot approve their own pull request. *documented: GitHub, "Approving a pull request with required reviews"* Only bypass actors can create matching tags. *documented: GitHub, "Available rules for rulesets"* |
+| **Enforces** | G3 **on the default branch only**, and G4 and G7, **against the second client**. A2 asks for no approval on `release/**`. An author cannot approve their own pull request. *documented: GitHub, "Approving a pull request with required reviews"* Only bypass actors can create matching tags. *documented: GitHub, "Available rules for rulesets"* |
 | **Does not** | Constrain any Claude Code session. Each keeps all the maintainer's account can do, including approving the second client's PR, which the forge would count as the maintainer's approval. So the approval means "someone using that account", not "the maintainer". Once approved, the second client could press merge itself; that is still a merge with approval. |
-| **Who can do what** | The second client can push working branches and open PRs, and cannot merge unapproved or release. A grant of self-approval to it would not work without a bypass. Nothing changes for the maintainer's account. |
+| **Who can do what** | The second client can push working branches and open PRs, and cannot merge into the default branch unapproved, or release. A grant of self-approval to it would not work without a bypass. Nothing changes for the maintainer's account. |
 | **Daily cost** | One approval for each PR from the second client |
 | **Holds for other clients** | Yes: a third or fourth client gets an identity the same way, and no hook is involved |
 | **Unverified** | Whether a code-owner rule behaves this way with a bypass list beside the two existing rulesets; whether an app or workflow approval can satisfy it; where the code-owner file is read from when a PR changes it |
@@ -460,7 +478,7 @@ As B, and the maintainer's account is used by the maintainer only.
 
 | | |
 |---|---|
-| **Adds** | G3, G4 and G7 against Claude Code sessions too, where a session holds no other credential |
+| **Adds** | G3 on the default branch, and G4 and G7, against Claude Code sessions too, where a session holds no other credential |
 | **Who can do what** | Each agent loses what only the maintainer's account may do, unless a bypass gives it back |
 | **Grants** | An exception survives only as a bypass for the identity that holds it. The lead-agent grant needs an identity of its own: if all Claude Code agents shared one, its bypass would cover all of them. Other grants need the same treatment or end. |
 | **Daily cost** | The maintainer approves each PR from an identity without a bypass, as themselves. Unattended runs stop there. Merges into `kahuna/*` are outside a default-branch rule; the final merge to the default branch is not. With many identities, finding all of one's own work items gets harder. |
