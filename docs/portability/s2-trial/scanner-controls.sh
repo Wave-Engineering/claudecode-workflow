@@ -10,17 +10,25 @@ work="$(readlink -f "$1")"
 	exit 1
 }
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
-common=(--no-banner --redact -l error)
+tmp="$(mktemp -d "$work/controls.XXXXXX")"
+common=(--no-banner --redact -l error -f json -r "$tmp/report.json")
 
-# answer <command>...: gitleaks exits 1 when it finds something, 0 when it does not
+# answer <command>...: "YES" or "no" only from a scan that demonstrably ran. As the kit's
+# hook notes, gitleaks can exit 0 when the git command under it fails, so any error
+# output, an unreadable report, or an exit code that disagrees with the report is "ERR".
 answer() {
-	local rc=0
-	"$@" >/dev/null 2>&1 || rc=$?
-	case $rc in
-	0) echo "no " ;;
-	1) echo "YES" ;;
-	*) echo "err$rc" ;;
-	esac
+	local rc=0 count
+	rm -f "$tmp/report.json"
+	"$@" >/dev/null 2>"$tmp/stderr" || rc=$?
+	if [[ -s "$tmp/stderr" ]] || ! count="$(jq -e 'if type == "array" then length else empty end' "$tmp/report.json" 2>/dev/null)"; then
+		echo "ERR"
+	elif [[ $rc -eq 0 && $count -eq 0 ]]; then
+		echo "no "
+	elif [[ $rc -eq 1 && $count -gt 0 ]]; then
+		echo "YES"
+	else
+		echo "ERR"
+	fi
 }
 history_scan() { gitleaks git "${common[@]}" --log-opts="$1" "${@:2}" .; }
 # every object's raw content and every ref name, as one stream
@@ -32,12 +40,17 @@ raw_scan() {
 }
 
 printf '%-16s %-8s %-8s %-8s %-8s %-12s\n' case "--all" "+merges" "+text" "raw" "raw,no-allow"
-for name in msg tagmsg refname merge attr binary comment; do
+# "history" is the positive and negative control: an ordinary commit holding a token, then
+# its deletion, in a push that was refused. The history scans must find it in the
+# repository that tried to push, and the raw scans must not find it on the remote.
+for name in history msg tagmsg refname merge attr binary comment; do
 	# History scans run in the repository that pushed: Git applies .gitattributes from a
 	# working tree, and a bare remote has none. The raw scans read what reached the remote.
-	cd "$work/box/cases/native-$name/proj"
+	dir="$work/box/cases/native-$name"
+	[[ $name == history ]] && dir="$work/box/cases/n-history"
+	cd "$dir/proj"
 	history=("$(answer history_scan --all)" "$(answer history_scan '--all -m')" "$(answer history_scan '--all --text')")
-	cd "$work/box/cases/native-$name/remote.git"
+	cd "$dir/remote.git"
 	printf '%-16s %-8s %-8s %-8s %-8s %-12s\n' "$name" "${history[@]}" \
 		"$(answer raw_scan)" \
 		"$(answer raw_scan --ignore-gitleaks-allow)"

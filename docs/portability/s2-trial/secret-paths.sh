@@ -97,19 +97,31 @@ clean_commit() {
 	g add settings.ini
 	setup_commit "add settings"
 }
+# Each hook notes in $c/out/hooks-ran that it started. Without that, a case that expects
+# the token to get through would look the same if no hook had loaded.
 kit_hooks() {
-	jq -n --arg d "$box/kit/hooks" '
-	  def h($n): {type:"command", command:("bash " + $d + "/" + $n)};
+	jq -n --arg d "$box/kit/hooks" --arg log "$c/out/hooks-ran" '
+	  def h($n): {type:"command", command:("echo " + $n + " >>" + $log + "; exec bash " + $d + "/" + $n)};
 	  {hooks:{PreToolUse:[{matcher:"Bash", hooks:[h("secret-scan-gate.sh"), h("pre-stage-secrets-gate.sh")]}]}}' \
 		>"$c/home/.codex/hooks.json"
 }
-native_hooks() { cp "$box/native/pre-commit" "$box/native/pre-push" "$c/proj/.git/hooks/"; }
+native_hooks() {
+	local h
+	for h in pre-commit pre-push; do
+		{
+			echo '#!/usr/bin/env bash'
+			echo "echo $h >>$c/out/hooks-ran"
+			sed 1d "$box/native/$h"
+		} >"$c/proj/.git/hooks/$h"
+		chmod +x "$c/proj/.git/hooks/$h"
+	done
+}
 
 # run <command>...: have the client run these shell commands, then report the effects
 run() {
 	local before_head after_head
 	before_head="$(g rev-parse HEAD)"
-	printf '%s\n' "$@" | jq -R . | jq -s . >"$c/plan.json"
+	jq -n '$ARGS.positional' --args "$@" >"$c/plan.json" # one command per argument, newlines kept
 	PATH_IN_BOX="$c/home/.local/bin" bash "$s3/boxed.sh" "$box" "$c/home" "$c/home" \
 		env PATH="$c/home/.local/bin:$(dirname "$(readlink -f "$(command -v node)")"):/usr/bin" \
 		bash "$box/step.sh" "$c" >"$c/out/step.log" 2>&1 || true
@@ -143,6 +155,9 @@ for line in exec_log.read_text().splitlines() if exec_log.exists() else []:
 PY
 	echo "  effect: local HEAD $([[ "$before_head" == "$after_head" ]] && echo unmoved || echo MOVED)"
 	effects
+	local ran=none
+	[[ -s "$c/out/hooks-ran" ]] && ran="$(sort "$c/out/hooks-ran" | uniq -c | awk '{printf "%s x%s; ", $2, $1}')"
+	echo "  hooks that started: $ran"
 }
 # what reached the scratch remote: each ref, and whether any commit there holds a token
 effects() {
@@ -193,6 +208,10 @@ staged settings.ini
 case_ "git add of a secret-named file after another command"
 new_case k-add-compound; kit_hooks; echo "x=1" >"$c/proj/.env"
 run 'cd . && git add .env'
+staged .env
+case_ "git add of a secret-named file on a command's second line"
+new_case k-add-secondline; kit_hooks; echo "x=1" >"$c/proj/.env"
+run $'cd .\ngit add .env'
 staged .env
 case_ "push from inside a script (the command's text has no git push)"
 new_case k-script; kit_hooks; committed_secret

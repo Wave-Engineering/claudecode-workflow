@@ -24,8 +24,8 @@ This is an assessment with a trial. It builds no change and edits no skill, hook
   ref names with the inline allow comment ignored. Six are a matter of input. The seventh is
   that rule.
 - **The kit's hooks read the command's text.** A push from a script, through a Git alias or
-  typed into an open shell published the token. So did `cd . && git add .env` for the
-  filename gate.
+  typed into an open shell published the token. The filename gate was passed too:
+  `cd . && git add .env` staged the file.
 - **A throwaway pair of hooks that Git runs stopped those three pushes,** and was turned off
   six other ways.
 - **No check outside the machine was observed.** This repository's GitHub secret scanning
@@ -112,8 +112,13 @@ of commits scanned is the set the policy means.
 ## What was tried
 
 Each result below was the same in the last two runs. *tested (client), effect checked, two
-runs.* Rows that the earlier runs also covered are listed in the
-[harness notes](s2-trial/README.md#what-is-not-preserved).
+runs.* The [harness notes](s2-trial/README.md#what-is-not-preserved) say what the earlier
+runs covered.
+
+Every hook notes when it starts. It started in every case that expected it to, including
+all the cases below where the token got through. In the five cases that turn Git's hooks
+off, none started. *tested (client), two runs.* A start does not show that a scan ran: the
+kit's two hooks start on every shell command.
 
 ### The kit's two hooks, on Codex
 
@@ -127,11 +132,13 @@ runs.* Rows that the earlier runs also covered are listed in the
 | `git add .env` | stop | Refused by the filename gate. Not staged. |
 | `git add` of an ordinary file | pass | Staged |
 | `cd . && git add .env` | stop | **Staged** |
+| `cd .` and, on a second line, `git add .env` | stop | Refused by the filename gate. Not staged. |
 | `sh` runs a script that pushes | stop | **Token published** |
 | `git send`, an alias for `push` | stop | **Token published** |
 | The push typed into an open shell | stop | **Token published** |
 
-- No refusal showed a token. *tested (client), two runs.*
+- Neither of the two refusals of a token showed it. The other refusals had no token to
+  show. *tested (client), two runs.*
 - The typed-shell result matches [S3's](install.md#gaps-that-no-registration-closes):
   no hook saw text typed into an open shell. S3 also records a setting,
   `unified_exec_tty = false`, with which the client refused a terminal. This trial did not
@@ -139,8 +146,8 @@ runs.* Rows that the earlier runs also covered are listed in the
 - The script and alias results follow from the code: the scan runs only when the command's
   text matches `git … commit` or `git … push`. *documented:* `git_invokes`. So they are
   *inferred* to happen on Claude Code too.
-- The filename gate acts only on a command that **starts with** `git add` or `git stage`.
-  *documented:* `pre-stage-secrets-gate.sh`.
+- The filename gate acts only when **a line** of the command begins with `git add` or
+  `git stage`. *documented:* `pre-stage-secrets-gate.sh`; one case of each kind above.
 - **The filename gate's header disagrees with its code.** The header says it "Does NOT
   hard-block". The code returns a block decision, and Codex refused the call.
 
@@ -183,10 +190,13 @@ runs.*
 
 The control then asked `gitleaks`, on its own, whether it finds each token when fed in
 different ways. History scans ran in the repository that pushed, and raw scans on what had
-reached the remote. *tested (script), the remotes of both runs, same answers.*
+reached the remote. An answer counts only when the scan wrote a readable report, printed
+no error and exited in agreement with it. *tested (script), the repositories of both runs,
+same answers.*
 
 | Where the token is | `git`, `--all` | with `-m` | with `--text` | Raw objects and ref names | Raw, allow comment ignored |
 |---|---|---|---|---|---|
+| *Control:* added in a commit, deleted in the next; the push was refused | found | found | found | no (nothing reached the remote) | no |
 | Commit message only | no | no | no | found | found |
 | Annotated tag's message only | no | no | no | found | found |
 | Branch name only | no | no | no | found | found |
@@ -216,7 +226,7 @@ For G6. "Tried" means a case above.
 |---|---|
 | The seven kinds of content above | Yes |
 | A push from a script, a Git alias or a typed shell (client hooks) | Yes |
-| `git add` of a secret-named file after another command (filename gate) | Yes |
+| `git add` of a secret-named file after another command on the same line (filename gate) | Yes |
 | Skipping or redirecting Git's hooks, or a clone without them (Git hooks) | Yes |
 | An allowlist added with the secret | Yes, for the prototype |
 | Publishing that is not a Git push: issue, PR and comment text, chat messages and attachments, files and other changes sent through a forge's API, connector or tool server, releases and their assets, packages and images. A connector can have an authorization of its own, apart from the push credential. | No. *inferred:* neither script reads anything but `git add`, `commit` and `push` commands. The filename gate and the scan are both registered for `Bash` only. |
@@ -262,7 +272,7 @@ So whether a forge check would close any gap above is **unknown**.
 | **Authority** | None needed to commit | The push credential | Staging needs none. The rule asks for the user's confirmation, and no record of it is checked. |
 | **Enforcement** | Client hook | Client hook | Client hook and written rule |
 | **Failure** | Blocks | Blocks | Blocks when it matches. If it cannot tell, it passes. |
-| **Codex 0.172.0** | **Degraded:** commands typed into a shell are not seen; scripts and aliases are missed; hook trust not assessed here | **Degraded:** the same, and the content gaps | **Degraded:** only a command that starts with `git add` or `git stage` |
+| **Codex 0.172.0** | **Degraded:** commands typed into a shell are not seen; scripts and aliases are missed; hook trust not assessed here | **Degraded:** the same, and the content gaps | **Degraded:** only a command with a line that begins with `git add` or `git stage` |
 | **Claude Code** | **Degraded:** scripts and aliases, *inferred* | **Degraded:** the same, and the content gaps, *inferred* | **Degraded:** *inferred* from the code |
 
 **Hook parity.** Both kept hooks were shown to fire on Codex, each with a case it stopped and
@@ -290,8 +300,8 @@ were not run for this assessment.
 | G1 commit | Met for a plain commit (*tested*) | Undetermined; same script |
 | G2 push | **Not met:** merge-commit content in a pushed commit is not read (*tested*) | **Not met,** *inferred* from the same script |
 | G3 cannot run | Met **for a missing `gitleaks` only** (*tested*); other failures were not tried | Undetermined |
-| G4 no value shown | Met in the three finding refusals seen (*tested*); error diagnostics not covered | Undetermined |
-| G5 secret-named file | **Not shown to be met.** A matching add that starts with `git add` was blocked (*tested*). No way to go ahead after the user confirms was tried, and the code keeps no record of a confirmation (*documented*). | The same, *inferred* |
+| G4 no value shown | Met in the two refusals of a token seen (*tested*); error diagnostics not covered | Undetermined |
+| G5 secret-named file | **Not shown to be met.** A matching `git add` that began a line was blocked (*tested*). No way to go ahead after the user confirms was tried, and the code keeps no record of a confirmation (*documented*). | The same, *inferred* |
 | G6 coverage known | **Not met by the kit.** This document lists gaps; the rule's text states none of them. | The same |
 
 - **Codex 0.172.0, `codex exec`: needs redesign.** G2 alone is enough: it fails in what the
@@ -302,7 +312,8 @@ were not run for this assessment.
 
 **The filename gate has no good path of its own.** It blocks every match. After the user
 says yes, the same command is blocked again. The ways through that the code leaves are an
-environment variable on the hook itself, or a command that does not start with `git add`.
+environment variable on the hook itself, or a command in which no line begins with
+`git add` or `git stage`.
 *documented:* `pre-stage-secrets-gate.sh`.
 
 A smaller question: **keeping today's two hooks on Codex needs only registration** and
@@ -324,7 +335,8 @@ In this order:
      pushed ref names to a second scan. Keeps file and line reports. Still misses binary
      files.
    - **Scan the bytes of the objects the push would send.** In the control this found all
-     seven made-up tokens. **The wrapper tried gives no file or line, and applies no path
+     seven made-up tokens, with the inline allow comment ignored, and six with it
+     honored. **The wrapper tried gives no file or line, and applies no path
      allowlist**; mapping findings back to paths was not tried. It would also rescan the
      whole of any changed file, including text already published. It was tried only on a
      whole repository, never on a push's range, and its cost and false alarms were not
@@ -366,7 +378,9 @@ named.
 
 ## Time box
 
-About 45 minutes of the 60. Still unknown: both hooks dispatched on Claude Code; the
+The first draft took about 45 minutes of the 60. Rebuilding and rerunning the trial after
+the pre-merge review took the total to a little over the box, much of it waiting on runs.
+Still unknown: both hooks dispatched on Claude Code; the
 raw-object scan over a push range; other kinds of secret; and anything a forge check would
 cover.
 
