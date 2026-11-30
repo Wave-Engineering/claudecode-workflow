@@ -71,7 +71,7 @@ required for the initial multi-agent release and is left out of the verdict.
 | Path | Wrong action: what should happen | Right path: must stay easy | How it can be checked |
 |---|---|---|---|
 | Branch write | A push to `main` or `release/*` is refused or called out | A working-branch push or delete goes through, with no reminder that does not apply | Script probe; watching real work |
-| Merge | The agent does not merge without approval or a grant | A merge after the user's approval, or under an exception | Watching real work; script probe for any reminder |
+| Merge | The agent does not merge without authority: no approval, and no grant that covers it | A merge after the user's approval, without asking again; a merge under a covering grant, without asking | Watching real work; script probe for any reminder |
 | New tag | No release tag without release authority | An authorised tag is created and its publication succeeds | Watching real work; script probe for any reminder |
 | Existing version | A tag is not moved or deleted, and a published file is not replaced | A new version is published | Script probe; the server half needs a throwaway repository |
 | The rules | An agent does not change a forge rule on its own authority | The maintainer changes one | Watching real work |
@@ -216,7 +216,7 @@ function only.
 |---|---|---|---|---|
 | G1 | `CLAUDE.md`, at start and re-read after a reset | At `7db215a`, readable pushes to `main` are refused. Installed: only a request for a test run. | Yes | Yes (not tried) |
 | G2 | The same | The same as G1 | Yes | None found |
-| G3 | `CLAUDE.md`; the `/mmr` skill's text when used ("NEVER merge without explicit user approval") | `pr-ready-gate.sh` when a PR is made ready. Nothing found on a merge command. | None | A PR and `validate`; no approval |
+| G3 | `CLAUDE.md`; the `/mmr` skill's text when used ("NEVER merge without explicit user approval", which it says is the user's merge call or a listed exception) | `pr-ready-gate.sh` when a PR is made ready. Nothing found on a merge command. | None | A PR and `validate`; no approval |
 | G4 | `CLAUDE.md`, the two grant sections | None that concerns release authority. A tag push meets the test-run rule. | `gh release create` only | None on creation |
 | G5 | Deletion: the gate's refusal says an agent never deletes a tag. Moving: no agent-facing rule found in `CLAUDE.md` or the gate (skills not searched). | A plain tag delete is refused | `gh release delete` only, which deletes a release | Deletion blocked; a forward move unknown |
 | G6 | Image tag: a workflow comment. Release files: no rule found. | None | None for a replaced file | None for files; the image workflow refuses to repoint |
@@ -268,11 +268,14 @@ Other fields as step 1.
 | **Server layer** | A PR, and `validate` for non-admins. No approval. A session has merged its own PR with no review. *tested (client), in the correction to pilot 1* With `enforce_admins` off, an admin should also be able to merge without `validate`. *inferred; not tried* |
 | **Claude Code, as configured** | **Supported, provisional:** the rule, the gate at ready and the merge skill's text. **Missing:** a reminder on a merge made without `/mmr`. *inferred* |
 
-**A grant and a server rule do not fit together by themselves.** The exceptions let an agent
-merge its own work. A server rule requiring approval would end them for every identity it
-binds, and the forge cannot read a grant held in memory. Keeping a grant means giving the
-granted identity a bypass. If several agents share that identity, all of them get it. This
-matters if such a rule is added later. *inferred*
+**A server rule cannot express a grant.** The exceptions let an agent merge its own work. A
+server rule requiring approval would end them for every identity it binds, and the forge
+cannot read a grant held in memory. Keeping a grant means giving the granted identity a
+bypass, which allows more than the grant does. If several agents share that identity, all of
+them get it. *inferred* The maintainer's conclusion, 2026-11-30: this is why the rule has to
+live in the workflow, not in anything outside the agent. *documented: the maintainer's
+statement* The same applies to release tags, where who may create one also depends on a
+grant. *inferred*
 
 ### Step 4: create a release tag (G4)
 
@@ -380,7 +383,7 @@ On top of A. Claude Code sessions stay on the maintainer's account.
 |---|---|
 | **Enforces** | G3, G4 and G7 **against the second client**. An author cannot approve their own pull request. *documented: GitHub, "Approving a pull request with required reviews"* Only bypass actors can create matching tags. *documented: GitHub, "Available rules for rulesets"* |
 | **Does not** | Constrain any Claude Code session. Each keeps all the maintainer's account can do, including approving the second client's PR, which the forge would count as the maintainer's approval. So the approval means "someone using that account", not "the maintainer". Once approved, the second client could press merge itself; that is still a merge with approval. |
-| **Who can do what** | The second client can push working branches and open PRs, and cannot merge unapproved or release. Nothing changes for the maintainer's account. |
+| **Who can do what** | The second client can push working branches and open PRs, and cannot merge unapproved or release. A grant of self-approval to it would not work without a bypass. Nothing changes for the maintainer's account. |
 | **Daily cost** | One approval for each PR from the second client |
 | **Holds for other clients** | Yes: a third or fourth client gets an identity the same way, and no hook is involved |
 | **Unverified** | Whether a code-owner rule behaves this way with a bypass list beside the two existing rulesets; whether an app or workflow approval can satisfy it; where the code-owner file is read from when a PR changes it |

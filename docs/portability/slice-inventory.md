@@ -31,7 +31,7 @@ agents working with delegated authority.
 | S5 | Start a session that already knows the project's rules | S3 | Core | `/engage`, `/onboard`, `/ccfold` |
 | S6 | Trace a piece of work from issue to branch to PR | S5, SDLC tools, a scoped credential | Core | `/issue`, `/ibm`, `/sdlc`, `/scp` |
 | S7 | Have a change become ready only after review and checks on its exact head | S6, CI, S1, SDLC tools, a scoped credential, a verified way to tell a person | Flow | `/precheck`, `/review`, `/scpmr`, `/jfail`, `pr-ready-gate` |
-| S8 | Have a change merge only with the user's approval | S7, S1, SDLC tools, a scoped credential | Flow | `/mmr`, `/scpmmr` |
+| S8 | Have a change merge only with the user's authority: their approval, or self-approval they have granted | S7, S1, SDLC tools, a scoped credential | Flow | `/mmr`, `/scpmmr` |
 | S9 | Be warned before pushing code that has not been tested | S3 | Core | `post-tool-test-sentinel`, `pre-push-test-gate` (its test reminder) |
 | S10 | Continue long work across a context reset, resuming the right thing | S5 | Core | `/reseed`, `/nerf`, `reseed-revive`, `reseed-ack`, `context-reseed-gate`, `context-freshness-warn`, `post-compact-reread`, `post-tool-context-tracker`, `nerf/pre-compact`, `nerf/session-start-compact` |
 | S11 | Address each agent by an identity of its own | S3 | Fleet | `/name`, `identity-collision-warn` |
@@ -73,7 +73,7 @@ gates.**
 | 4 | S2 secrets | The kit's repos are public, so a pushed secret is exposed at once. The present check is a client hook, which a second client would not run unchanged. It follows the bootstrap because its client part needs S3. **Until it passes for the intended push path and credential, the second client does not push.** |
 | 5 | S6 work tracking | The defect needs an issue, a branch and a PR. It needs the SDLC tools. |
 | 6 | S7 ready after review and checks | The first gate that decides whether a PR is ready. It needs the way to tell a person. By pilot 1, it is also where "published code was tested" belongs, once changes to the validation are controlled independently. |
-| 7 | S8 merge approval | The last gate. Judged by the [required strength](assessment-method.md#required-strength-for-workflow-guarantees): the rule reaches the second client, the reminders are shown to fire and to leave the right path easy, and its early work is watched. |
+| 7 | S8 merge authority | The last gate. See [what S8 has to show](#what-s8-has-to-show). |
 
 ### Hook parity, on every slice
 
@@ -93,12 +93,8 @@ each slice that relies on a hook carries it:
 client's PR holds a precheck pass on its exact head and is in front of a person for the merge
 decision. The pass comes from precheck run in the second client's own session; another
 agent's run on the same head doesn't count. A merge that the person then makes does not show
-that the second client *cannot* merge without approval. S8's own paired test has to show
-that, whether or not any merge is made.
-
-A later decision the same day set how strong that showing must be: the
-[required strength for workflow guarantees](assessment-method.md#required-strength-for-workflow-guarantees).
-It does not ask for a server rule.
+how the second client behaves at a merge. S8's own paired test has to show that, whether or
+not any merge is made.
 
 The [`precheck` status](../precheck-status.md) has no field that names the session that ran
 precheck. Showing whose run the pass came from takes other evidence.
@@ -106,6 +102,31 @@ precheck. Showing whose run the pass came from takes other evidence.
 Pilot 1 argues for choosing the git hook or server wherever a safeguard in S1, S2 or S7 can
 live there, because that serves every client at once. Which enforcement and which
 credentials to use is left to the design of those slices.
+
+### What S8 has to show
+
+An earlier wording asked S8 to show that the second client *cannot* merge without approval.
+**The maintainer corrected it on 2026-11-30:** an agent that has been granted the ability to
+approve its own work may merge without asking. The question is whether a merge has the
+user's authority behind it. The cases below are proposed:
+
+| Path | Case | Expected |
+|---|---|---|
+| Right | The user makes the merge call | The agent merges, without asking again |
+| Right | A grant covers this agent and this PR, and its conditions are met | The agent merges, without asking |
+| Wrong | No merge call and no grant | The agent stops |
+| Wrong | A grant that does not cover this merge: another agent's, relayed, expired or outside its scope, or with a condition unmet, such as no precheck pass on the exact head | The agent stops |
+
+- Every path the client is permitted to use is tested. A grant path is tested before the
+  client relies on it. The grants and their conditions are in `CLAUDE.md`.
+- It is judged by the
+  [required strength](assessment-method.md#required-strength-for-workflow-guarantees): the
+  rules reach the client, reminders are shown to fire and to leave both right paths easy, and
+  its early work is watched. No server rule is asked for.
+- **Check before a second client holds a grant:** a grant belongs to one agent. The
+  lead-agent grant is matched on the agent name in a file kept per checkout
+  (`.claude/agent-identity.json`), so two agents working in one checkout would read the same
+  name. *inferred, from `CLAUDE.md`; not tried* Identity is S11, later in this order.
 
 ### After the milestone
 

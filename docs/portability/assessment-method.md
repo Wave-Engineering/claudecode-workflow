@@ -55,6 +55,15 @@ wrong thing hard.** Agents are told the rules, reminded at the right times (what
 do), and trusted not to act in bad faith. Server rules and other outside controls are a
 second layer, not what a guarantee rests on.
 
+**Where authority comes from a grant, the rule has to live in the workflow** (the maintainer,
+2026-11-30), not in a forge or anything else outside the agent. An agent may have been
+granted the ability to approve its own work. A grant is the user's words, with what they
+cover and their conditions. A forge records an identity and an approval, not a grant: a rule
+requiring approval would refuse a granted merge, and a bypass for that identity would allow
+more than the grant does. A server rule fits as a second layer where a rule has no
+exceptions, such as no direct push to `main`. (The account of what a forge can express is the
+assessor's, and is *inferred*.)
+
 So the required strength of a workflow guarantee is: **the agent knows the rule, is reminded
 at the right moment, and follows it.** Assess each part:
 
