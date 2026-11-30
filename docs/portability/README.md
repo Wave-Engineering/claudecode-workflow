@@ -13,12 +13,15 @@ tool. (#1466)
 | [push-gate-comparison.md](push-gate-comparison.md) | Where they agreed, disagreed and settled |
 | **Slice S1, protected branches, release branches and tags** | |
 | [protected-refs.md](protected-refs.md) | Detailed assessment: what reminds an agent today, and server and credential options held for later |
+| **Slice S3, installing for one client without disturbing another** | |
+| [install.md](install.md) | What `./install` writes, three routes to Codex tried, which hooks act there, and the installer shape proposed |
+| [s3-trial/](s3-trial/README.md) | The trial's harness |
 | **Pilot 2, waking an idle agent** | |
 | [wake-up.md](wake-up.md) | Shared contract, Claude Code, review and disagreements |
 | [wake-codex.md](wake-codex.md) | The Codex configuration, by the second assessor |
 
 The assessments are dated records. They describe the code and configurations named in them,
-on 2026-11-29, and are not updated as the kit changes.
+on the dates they give, and are not updated as the kit changes.
 
 ## Files named here that are not in this repository
 
