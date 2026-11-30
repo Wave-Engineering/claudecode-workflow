@@ -275,6 +275,11 @@ the session variables named in `env_vars`.
 
 ## Against the guarantees
 
+Unless a cell says otherwise, the Codex column rests on the [trials on
+Codex](#trials-on-codex), *tested (client)*. That no hook reminder was found is
+*documented*, by the search [above](#the-steps-today). The Claude Code cells carry their
+own basis.
+
 | # | Codex 0.172.0, `codex exec` | Claude Code 2.1.332 |
 |---|---|---|
 | G1 | Not assessed: it needs a real model. No hook reminder was found for either client. | The same |
@@ -293,11 +298,13 @@ the session variables named in `env_vars`.
 | Claude Code 2.1.332 | **Needs redesign, narrowly, provisional.** It rests on one tried tool of three and on the shared code. |
 
 The missing part belongs in the shared layer: no setting in a client tells a long-running
-server which checkout a call is about. The slice itself can still be walked with the tools
-as they are, from the checkout the server started in.
+server which checkout a call is about. *inferred: from the worktree trial and the server
+source; no client setting that does it was found, and the search was not exhaustive* The
+slice itself can still be walked with the tools as they are, from the checkout the server
+started in. *inferred: the steps were tried one at a time*
 
 **Porting recommendation: port.** Keeping today's mechanism on Codex is the smaller part:
-the calls worked once configured.
+the calls worked once configured. *tested (client), against the stand-in forge*
 
 ## Smallest change, proposed
 
@@ -339,7 +346,9 @@ client first. This trial does not test their setup. It shows that registering th
 server supplies those tools on this configuration: in an empty home they were offered, and
 the five tried ran, against a stand-in forge. Between that and real work stand the
 approval and environment settings, the open keyring question, and [S2](secrets.md), which
-has not passed, so the second client does not push yet.
+has not passed, so the second client does not push yet. *The supplied tools: tested
+(client), as above. What still stands in the way: inferred, and the list may be
+incomplete*
 
 ## Limits and what is not known
 
