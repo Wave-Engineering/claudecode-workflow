@@ -195,7 +195,7 @@ client's own record of commands and replies, whose form differs by client.
 | Write issues detailed enough to execute without design choices | **No,** beyond the required sections. Quality is judgement. |
 | Put a sighting outside your work on the triage list, not in an issue | **In part.** Entries and issues can be seen. A sighting that was never recorded cannot. |
 | Read the wave axioms before wave work | Yes, from the session record |
-| Do not stop on a question you can answer | **In part.** The session record shows each stop. Whether it was needed is judgement. Of two end-of-turn detectors, with no `godspeed` mandate armed, one catches only asking to run `/precheck`, and the other fires on turns that took certain gated actions. While a mandate is armed, both use its model, which can block a turn from ending with a checkpoint. |
+| Do not stop on a question you can answer | **In part.** The session record shows each stop. Whether it was needed is judgement. Two end-of-turn detectors act here. One blocks asking to run `/precheck`, and stands down while a `godspeed` mandate is armed. The other, armed or not, blocks after a turn that took certain gated actions. While a mandate is armed and it finds no such action, it lets the turn end or blocks it with a checkpoint, depending on how far the mandate has decayed. It does not judge the turn's wording. |
 | Branch from `main` | Yes, from git history, for a pushed branch. The `branch_guard` tool, called by `/precheck`, checks the PR's base, not where the branch was cut. |
 | Use the project's tooling and add no new formatter or linter | **In part,** from the diff |
 | Prove CI plumbing with a failing and a passing PR | Yes, from forge history, where it was done |
