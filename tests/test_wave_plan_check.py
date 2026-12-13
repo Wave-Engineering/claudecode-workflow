@@ -1,0 +1,311 @@
+"""tests/test_wave_plan_check.py: black-box tests for scripts/wave-plan-check (#1494).
+
+Every test runs the script as a subprocess, the way a dev agent runs it on its
+plan before launching the wave engine.  Each rule gets a fixture that breaks
+only that rule.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "wave-plan-check"
+
+PROVIDER = "acme/provider"
+CONSUMER = "acme/consumer"
+
+WORKSPACE_ROWS = [
+    {"slug": PROVIDER, "clone_path": "/work/provider", "forge": "github", "protected_branch": "main"},
+    {"slug": CONSUMER, "clone_path": "/work/consumer", "forge": "github", "protected_branch": "trunk"},
+]
+
+VALID_PLAN: dict = {
+    "plan_id": "feat-7",
+    "repo": PROVIDER,
+    "phases": [
+        {
+            "name": "Provider then consumer",
+            "waves": [
+                {
+                    "id": "wave-1",
+                    "issues": [
+                        {"number": 11, "title": "provider api", "deps": []},
+                        {"number": 12, "title": "provider docs", "deps": []},
+                    ],
+                },
+                {
+                    "id": "wave-2",
+                    "issues": [
+                        {"number": 21, "title": "consumer", "repo": CONSUMER, "deps": [f"{PROVIDER}#11"]},
+                    ],
+                },
+            ],
+        }
+    ],
+}
+
+
+def _md_table(rows: list[dict]) -> str:
+    out = ["Some prose before the table.", "", "| slug | clone path | forge | protected branch |", "|---|---|---|---|"]
+    for row in rows:
+        out.append(f"| `{row['slug']}` | `{row['clone_path']}` | {row['forge']} | `{row['protected_branch']}` |")
+    out += ["", "Prose after."]
+    return "\n".join(out) + "\n"
+
+
+def run(tmp_path: Path, plan, rows=None, *, md: bool = True, extra=()) -> subprocess.CompletedProcess:
+    rows = WORKSPACE_ROWS if rows is None else rows
+    plan_path = tmp_path / "plan.json"
+    plan_path.write_text(json.dumps(plan), encoding="utf-8")
+    ws_path = tmp_path / ("workspace.md" if md else "workspace.json")
+    ws_path.write_text(_md_table(rows) if md else json.dumps(rows), encoding="utf-8")
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), str(plan_path), "--workspace", str(ws_path), *extra],
+        capture_output=True,
+        text=True,
+    )
+
+
+def _plan() -> dict:
+    return copy.deepcopy(VALID_PLAN)
+
+
+def test_script_is_executable_and_help_documents_flags() -> None:
+    assert os.access(SCRIPT, os.X_OK)
+    out = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True)
+    assert out.returncode == 0
+    for flag in ("--workspace", "--verify-clones", "--launch-args"):
+        assert flag in out.stdout
+    assert "Exit codes" in out.stdout
+
+
+def test_valid_two_repo_plan_passes(tmp_path: Path) -> None:
+    out = run(tmp_path, _plan())
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert out.stdout.startswith("PASS 2 waves, 2 repos")
+
+
+def test_rule_unqualified(tmp_path: Path) -> None:
+    plan = _plan()
+    del plan["repo"]
+    out = run(tmp_path, plan)
+    assert out.returncode == 1
+    assert "FAIL unqualified: wave wave-1 issue 11" in out.stdout
+
+
+def test_rule_straddle(tmp_path: Path) -> None:
+    plan = _plan()
+    plan["phases"][0]["waves"][0]["issues"].append({"number": 13, "title": "x", "repo": CONSUMER, "deps": []})
+    out = run(tmp_path, plan)
+    assert out.returncode == 1
+    assert "FAIL straddle: wave wave-1" in out.stdout
+
+
+def test_rule_dep_unresolved(tmp_path: Path) -> None:
+    plan = _plan()
+    plan["phases"][0]["waves"][1]["issues"][0]["deps"] = [f"{PROVIDER}#99"]
+    out = run(tmp_path, plan)
+    assert out.returncode == 1
+    assert "FAIL dep-unresolved: acme/consumer#21 (wave wave-2)" in out.stdout
+
+
+def test_bare_dep_resolves_within_own_repo_only(tmp_path: Path) -> None:
+    plan = _plan()
+    # bare 11 means consumer#11, which does not exist: it must not resolve to provider#11
+    plan["phases"][0]["waves"][1]["issues"][0]["deps"] = [11]
+    out = run(tmp_path, plan)
+    assert out.returncode == 1
+    assert "FAIL dep-unresolved" in out.stdout
+
+
+def test_rule_dep_order(tmp_path: Path) -> None:
+    plan = _plan()
+    waves = plan["phases"][0]["waves"]
+    waves[0], waves[1] = waves[1], waves[0]
+    out = run(tmp_path, plan)
+    assert out.returncode == 1
+    assert "FAIL dep-order: acme/consumer#21 (wave wave-2)" in out.stdout
+    assert "which is not an earlier wave" in out.stdout
+
+
+def test_dep_in_same_wave_is_dep_order(tmp_path: Path) -> None:
+    plan = _plan()
+    plan["phases"][0]["waves"][0]["issues"][1]["deps"] = [11]
+    out = run(tmp_path, plan)
+    assert out.returncode == 1
+    assert "FAIL dep-order: acme/provider#12 (wave wave-1)" in out.stdout
+
+
+def test_rule_no_clone(tmp_path: Path) -> None:
+    out = run(tmp_path, _plan(), rows=WORKSPACE_ROWS[:1])
+    assert out.returncode == 1
+    assert f"FAIL no-clone: repo {CONSUMER}" in out.stdout
+
+
+def test_workspace_extra_is_only_a_warning(tmp_path: Path) -> None:
+    rows = WORKSPACE_ROWS + [
+        {"slug": "acme/unused", "clone_path": "/work/unused", "forge": "github", "protected_branch": "main"}
+    ]
+    out = run(tmp_path, _plan(), rows=rows)
+    assert out.returncode == 0
+    assert "WARN workspace-extra: WORKSPACE row acme/unused" in out.stdout
+
+
+def test_rule_forge_mixed(tmp_path: Path) -> None:
+    rows = copy.deepcopy(WORKSPACE_ROWS)
+    rows[1]["forge"] = "gitlab"
+    out = run(tmp_path, _plan(), rows=rows)
+    assert out.returncode == 1
+    assert "FAIL forge-mixed" in out.stdout
+
+
+def test_rule_clone_path_relative(tmp_path: Path) -> None:
+    rows = copy.deepcopy(WORKSPACE_ROWS)
+    rows[0]["clone_path"] = "provider"
+    out = run(tmp_path, _plan(), rows=rows)
+    assert out.returncode == 1
+    assert "FAIL clone-path: acme/provider" in out.stdout
+
+
+def test_rule_cross_repo_flag(tmp_path: Path) -> None:
+    plan = _plan()
+    plan["phases"][0]["target_repos"] = ["acme/somewhere-else"]
+    out = run(tmp_path, plan)
+    assert out.returncode == 1
+    assert "FAIL cross-repo-flag" in out.stdout
+
+
+@pytest.mark.parametrize("declared", [[CONSUMER], [CONSUMER, PROVIDER]])
+def test_cross_repo_flag_accepts_either_convention(tmp_path: Path, declared: list[str]) -> None:
+    plan = _plan()
+    plan["phases"][0]["cross_repo"] = True
+    plan["phases"][0]["target_repos"] = declared
+    assert run(tmp_path, plan).returncode == 0
+
+
+@pytest.mark.parametrize("md", [True, False])
+def test_workspace_forms_give_identical_results(tmp_path: Path, md: bool) -> None:
+    out = run(tmp_path, _plan(), md=md, extra=("--launch-args",))
+    assert out.returncode == 0, out.stdout + out.stderr
+    objs = [json.loads(line) for line in out.stdout.splitlines() if line.startswith("{")]
+    assert [o["waveId"] for o in objs] == ["wave-1", "wave-2"]
+    assert objs[1]["targetRepoDir"] == "/work/consumer"
+    assert objs[1]["protectedBranch"] == "trunk"
+
+
+def test_launch_args_shape(tmp_path: Path) -> None:
+    out = run(tmp_path, _plan(), extra=("--launch-args",))
+    objs = [json.loads(line) for line in out.stdout.splitlines() if line.startswith("{")]
+    assert objs[0] == {
+        "waveId": "wave-1",
+        "planId": "feat-7",
+        "issues": [11, 12],
+        "targetRepo": PROVIDER,
+        "targetRepoDir": "/work/provider",
+        "protectedBranch": "main",
+        "kahunaBranch": "kahuna/feat-7-wave-1",
+        "mode": "interactive",
+    }
+    assert objs[1]["targetRepo"] == CONSUMER
+    assert objs[1]["issues"] == [21]
+
+
+def test_launch_args_without_plan_id(tmp_path: Path) -> None:
+    plan = _plan()
+    del plan["plan_id"]
+    out = run(tmp_path, plan, extra=("--launch-args",))
+    assert out.returncode == 1
+    assert "FAIL no-plan-id" in out.stdout
+    assert not any(line.startswith("{") for line in out.stdout.splitlines())
+
+
+def test_no_launch_args_when_another_rule_fails(tmp_path: Path) -> None:
+    out = run(tmp_path, _plan(), rows=WORKSPACE_ROWS[:1], extra=("--launch-args",))
+    assert out.returncode == 1
+    assert not any(line.startswith("{") for line in out.stdout.splitlines())
+
+
+def _git_clone_with_origin(path: Path, origin: str) -> None:
+    path.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    subprocess.run(["git", "-C", str(path), "remote", "add", "origin", origin], check=True)
+
+
+def test_verify_clones_matching_and_wrong_origin(tmp_path: Path) -> None:
+    prov = tmp_path / "provider"
+    cons = tmp_path / "consumer"
+    _git_clone_with_origin(prov, f"git@github.com:{PROVIDER}.git")
+    _git_clone_with_origin(cons, f"https://github.com/{CONSUMER}.git")
+    rows = copy.deepcopy(WORKSPACE_ROWS)
+    rows[0]["clone_path"] = str(prov)
+    rows[1]["clone_path"] = str(cons)
+    ok = run(tmp_path, _plan(), rows=rows, extra=("--verify-clones",))
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+
+    subprocess.run(["git", "-C", str(cons), "remote", "set-url", "origin", "git@github.com:acme/other.git"], check=True)
+    bad = run(tmp_path, _plan(), rows=rows, extra=("--verify-clones",))
+    assert bad.returncode == 1
+    assert "FAIL clone-origin" in bad.stdout and "acme/other" in bad.stdout
+
+
+def test_verify_clones_missing_path(tmp_path: Path) -> None:
+    out = run(tmp_path, _plan(), extra=("--verify-clones",))
+    assert out.returncode == 1
+    assert "FAIL clone-origin" in out.stdout and "does not exist" in out.stdout
+
+
+def _assert_clean_exit_2(out: subprocess.CompletedProcess) -> None:
+    assert out.returncode == 2
+    assert "Traceback" not in out.stderr
+    assert len(out.stderr.strip().splitlines()) == 1
+    assert out.stderr.startswith("wave-plan-check:")
+
+
+def test_missing_plan_file(tmp_path: Path) -> None:
+    ws = tmp_path / "ws.md"
+    ws.write_text(_md_table(WORKSPACE_ROWS))
+    out = subprocess.run(
+        [sys.executable, str(SCRIPT), str(tmp_path / "nope.json"), "--workspace", str(ws)],
+        capture_output=True,
+        text=True,
+    )
+    _assert_clean_exit_2(out)
+
+
+def test_invalid_json_plan(tmp_path: Path) -> None:
+    plan = tmp_path / "plan.json"
+    plan.write_text("{not json")
+    ws = tmp_path / "ws.md"
+    ws.write_text(_md_table(WORKSPACE_ROWS))
+    out = subprocess.run(
+        [sys.executable, str(SCRIPT), str(plan), "--workspace", str(ws)], capture_output=True, text=True
+    )
+    _assert_clean_exit_2(out)
+
+
+def test_plan_without_phases(tmp_path: Path) -> None:
+    out = run(tmp_path, {"plan_id": "x"})
+    _assert_clean_exit_2(out)
+
+
+def test_workspace_without_rows(tmp_path: Path) -> None:
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps(_plan()))
+    ws = tmp_path / "ws.md"
+    ws.write_text("no table here\n")
+    out = subprocess.run(
+        [sys.executable, str(SCRIPT), str(plan), "--workspace", str(ws)], capture_output=True, text=True
+    )
+    _assert_clean_exit_2(out)
+
+
+def test_missing_workspace_flag_is_usage_error(tmp_path: Path) -> None:
+    out = subprocess.run([sys.executable, str(SCRIPT), str(tmp_path / "p.json")], capture_output=True, text=True)
+    assert out.returncode == 2
