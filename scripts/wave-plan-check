@@ -1,0 +1,407 @@
+#!/usr/bin/env python3
+"""wave-plan-check: validate a multi-repo wave plan before the engine launches.
+
+The wave engine runs one wave in exactly one repository (WAVE_AXIOMS Axiom 10),
+and `per-wave-workflow.js` silently falls back to a test-fixture repository when
+`targetRepo` / `targetRepoDir` are omitted.  This script checks the rules that
+make a multi-repo issue set executable, and prints the exact launch args per
+wave so they can be copied rather than retyped.
+
+Usage:
+    wave-plan-check <plan.json> --workspace <file> [--verify-clones] [--launch-args]
+
+--workspace is a markdown table (columns: slug, clone path, forge, protected
+branch) or a JSON list of objects with those four keys.
+
+Exit codes: 0 pass, 1 one or more findings, 2 usage error or unreadable input.
+Findings print one per line as `FAIL <rule>: <detail>`; warnings as
+`WARN <rule>: <detail>`; a pass prints `PASS` and the counts checked.
+
+Read-only.  With --verify-clones the only thing run against a clone is
+`git -C <path> remote get-url origin`.  Plan-repo resolution mirrors
+`wave_status.state._issue_repo` (per-issue `repo`, else the repo part of a
+qualified `ref`, else the plan-level `repo`).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+_QUALIFIED = re.compile(r"^(?P<repo>[^#\s]+/[^#\s]+)#(?P<num>\d+)$")
+
+_KEY_ALIASES = {
+    "slug": "slug",
+    "repo": "slug",
+    "clone_path": "clone_path",
+    "path": "clone_path",
+    "clone": "clone_path",
+    "forge": "forge",
+    "protected_branch": "protected_branch",
+    "protected": "protected_branch",
+    "branch": "protected_branch",
+}
+
+
+class InputError(Exception):
+    """Unreadable or malformed input: exit 2, never a traceback."""
+
+
+def _norm_key(text: str) -> str:
+    key = re.sub(r"[^a-z0-9]+", "_", text.strip().strip("`").lower()).strip("_")
+    return _KEY_ALIASES.get(key, key)
+
+
+def _load_json(path: Path, what: str):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise InputError(f"{what} not found: {path}")
+    except OSError as exc:
+        raise InputError(f"{what} unreadable: {path}: {exc.strerror}")
+    except ValueError as exc:
+        raise InputError(f"{what} is not valid JSON: {path}: {exc}")
+
+
+def _rows_from_json(data) -> list[dict]:
+    if isinstance(data, dict):
+        data = data.get("workspace", data.get("repos"))
+    if not isinstance(data, list):
+        raise InputError("workspace JSON must be a list of objects")
+    rows = []
+    for item in data:
+        if not isinstance(item, dict):
+            raise InputError("workspace JSON must be a list of objects")
+        rows.append({_norm_key(str(k)): str(v).strip() for k, v in item.items()})
+    return rows
+
+
+def _rows_from_markdown(text: str) -> list[dict]:
+    rows: list[dict] = []
+    header: list[str] | None = None
+    for line in text.splitlines():
+        line = line.strip()
+        if not line.startswith("|"):
+            if header is not None and rows:
+                break
+            continue
+        cells = [c.strip().strip("`").strip() for c in line.strip("|").split("|")]
+        if all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
+            continue
+        if header is None:
+            if _norm_key(cells[0]) == "slug" and len(cells) >= 4:
+                header = [_norm_key(c) for c in cells]
+            continue
+        if len(cells) < len(header):
+            continue
+        rows.append(dict(zip(header, cells)))
+    return rows
+
+
+def load_workspace(path: Path) -> dict[str, dict]:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise InputError(f"workspace not found: {path}")
+    except OSError as exc:
+        raise InputError(f"workspace unreadable: {path}: {exc.strerror}")
+    except ValueError as exc:  # UnicodeDecodeError: a binary or non-UTF-8 file
+        raise InputError(f"workspace is not UTF-8 text: {path}: {exc}")
+    if text.lstrip().startswith(("[", "{")):
+        try:
+            rows = _rows_from_json(json.loads(text))
+        except ValueError as exc:
+            raise InputError(f"workspace is not valid JSON: {path}: {exc}")
+    else:
+        rows = _rows_from_markdown(text)
+    table: dict[str, dict] = {}
+    for row in rows:
+        slug = row.get("slug", "")
+        if slug:
+            table[slug] = row
+    if not table:
+        raise InputError(f"workspace has no rows with a slug: {path}")
+    return table
+
+
+def load_plan(path: Path) -> dict:
+    plan = _load_json(path, "plan")
+    if not isinstance(plan, dict) or not isinstance(plan.get("phases"), list):
+        raise InputError(f"plan has no 'phases' list: {path}")
+    validate_shape(plan)
+    return plan
+
+
+def _as_list(value, what: str) -> list:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise InputError(f"{what} must be a list")
+    return value
+
+
+def validate_shape(plan: dict) -> None:
+    """Reject a malformed plan up front, so the rules can assume its shape."""
+    for pi, phase in enumerate(plan["phases"]):
+        if not isinstance(phase, dict):
+            raise InputError(f"phase {pi} is not an object")
+        targets = phase.get("target_repos")
+        if targets is not None and not (isinstance(targets, list) and all(isinstance(t, str) for t in targets)):
+            raise InputError(f"phase {pi} target_repos must be a list of strings")
+        for wave in _as_list(phase.get("waves"), f"phase {pi} waves"):
+            if not isinstance(wave, dict) or "id" not in wave:
+                raise InputError(f"phase {pi} has a wave that is not an object with an 'id'")
+            wid = wave["id"]
+            for issue in _as_list(wave.get("issues"), f"wave {wid} issues"):
+                if not isinstance(issue, dict):
+                    raise InputError(f"wave {wid} has an issue that is not an object")
+                number = issue.get("number")
+                if isinstance(number, bool) or not isinstance(number, int):
+                    raise InputError(f"wave {wid} has an issue whose 'number' is not an integer")
+                _as_list(issue.get("deps"), f"wave {wid} issue {number} deps")
+
+
+def issue_repo(plan: dict, issue: dict) -> str | None:
+    """Mirror wave_status.state._issue_repo."""
+    per_issue = issue.get("repo")
+    if isinstance(per_issue, str) and per_issue:
+        return per_issue
+    ref = issue.get("ref")
+    if isinstance(ref, str) and "#" in ref:
+        repo_part = ref.rpartition("#")[0]
+        if repo_part:
+            return repo_part
+    default = plan.get("repo")
+    return default if isinstance(default, str) and default else None
+
+
+def _waves(plan: dict):
+    """Yield (order, phase, wave) in plan order across phases."""
+    order = 0
+    for phase in plan["phases"]:
+        if not isinstance(phase, dict):
+            raise InputError("plan phase is not an object")
+        for wave in phase.get("waves", []) or []:
+            if not isinstance(wave, dict) or "id" not in wave:
+                raise InputError("plan wave is not an object with an 'id'")
+            yield order, phase, wave
+            order += 1
+
+
+def _parse_dep(dep, own_repo: str | None) -> tuple[str | None, int | None]:
+    if isinstance(dep, bool):
+        return None, None
+    if isinstance(dep, int):
+        return own_repo, dep
+    if isinstance(dep, str):
+        text = dep.strip()
+        if text.isdigit():
+            return own_repo, int(text)
+        match = _QUALIFIED.match(text)
+        if match:
+            return match["repo"], int(match["num"])
+    return None, None
+
+
+def _origin_slug(url: str) -> str:
+    url = url.strip()
+    if "://" in url:
+        _host, _, path = url.split("://", 1)[1].partition("/")
+    elif ":" in url:
+        path = url.split(":", 1)[1]
+    else:
+        path = url
+    path = path.strip("/")
+    return path[:-4] if path.endswith(".git") else path
+
+
+def check(plan: dict, workspace: dict[str, dict], verify_clones: bool, launch_args: bool):
+    fails: list[str] = []
+    warns: list[str] = []
+    placed: dict[tuple[str, int], tuple[int, str]] = {}  # (repo, n) -> (order, wave id)
+    wave_repo: dict[str, str] = {}
+    phase_repos: dict[int, set[str]] = {}
+    seen_waves: set[str] = set()
+    n_waves = 0
+
+    entries = list(_waves(plan))
+    for order, phase, wave in entries:
+        n_waves += 1
+        wid = str(wave["id"])
+        if wid in seen_waves:
+            fails.append(f"FAIL duplicate: wave id {wid} is used more than once")
+        seen_waves.add(wid)
+        repos: set[str] = set()
+        for issue in wave.get("issues", []) or []:
+            if not isinstance(issue, dict) or "number" not in issue:
+                raise InputError(f"wave {wid} has an issue without a 'number'")
+            repo = issue_repo(plan, issue)
+            if repo is None:
+                fails.append(
+                    f"FAIL unqualified: wave {wid} issue {issue['number']} resolves to no owner/repo "
+                    "(give it a repo, a qualified ref, or a plan-level repo)"
+                )
+                continue
+            repos.add(repo)
+            key = (repo, issue["number"])
+            if key in placed:
+                fails.append(
+                    f"FAIL duplicate: {repo}#{issue['number']} is in wave {placed[key][1]} and again in wave {wid}"
+                )
+            placed[key] = (order, wid)
+        phase_repos.setdefault(id(phase), set()).update(repos)
+        if len(repos) > 1:
+            fails.append(
+                f"FAIL straddle: wave {wid} spans {len(repos)} repos ({', '.join(sorted(repos))}); "
+                "split it into serial single-repo waves"
+            )
+        if repos:
+            wave_repo[wid] = sorted(repos)[0]
+
+    for order, _phase, wave in entries:
+        wid = str(wave["id"])
+        for issue in wave.get("issues", []) or []:
+            repo = issue_repo(plan, issue)
+            if repo is None:
+                continue
+            for dep in issue.get("deps", []) or []:
+                drepo, dnum = _parse_dep(dep, repo)
+                label = f"{repo}#{issue['number']} (wave {wid})"
+                if drepo is None or dnum is None or (drepo, dnum) not in placed:
+                    fails.append(f"FAIL dep-unresolved: {label} depends on {dep!r}, which is not an issue in the plan")
+                    continue
+                dorder, dwave = placed[(drepo, dnum)]
+                if dorder >= order:
+                    fails.append(
+                        f"FAIL dep-order: {label} depends on {drepo}#{dnum} in wave {dwave}, "
+                        "which is not an earlier wave"
+                    )
+
+    used = sorted({r for r, _n in placed})
+    for repo in used:
+        if repo not in workspace:
+            fails.append(f"FAIL no-clone: repo {repo} is in the plan but has no WORKSPACE row")
+    for slug in sorted(set(workspace) - set(used)):
+        warns.append(f"WARN workspace-extra: WORKSPACE row {slug} is used by no wave")
+
+    rows = [workspace[r] for r in used if r in workspace]
+    forges = sorted({row.get("forge", "") for row in rows})
+    if len(forges) > 1:
+        fails.append(f"FAIL forge-mixed: the plan's repos span forges ({', '.join(forges)}); one forge per set")
+
+    for repo in used:
+        row = workspace.get(repo)
+        if row is None:
+            continue
+        cpath = row.get("clone_path", "")
+        if not os.path.isabs(cpath):
+            fails.append(f"FAIL clone-path: {repo} clone path {cpath!r} is not absolute")
+            continue
+        if verify_clones:
+            fails.extend(_verify_clone(repo, cpath))
+
+    default = plan.get("repo") if isinstance(plan.get("repo"), str) else None
+    for phase in plan["phases"]:
+        declared = phase.get("target_repos")
+        if declared is None:
+            continue
+        actual = phase_repos.get(id(phase), set())
+        allowed = [actual, actual - ({default} if default else set())]
+        if set(declared) not in allowed:
+            fails.append(
+                f"FAIL cross-repo-flag: phase {phase.get('name', '?')!r} target_repos {sorted(declared)} "
+                f"does not match the repos its waves use {sorted(actual)}"
+            )
+
+    lines: list[dict] = []
+    if launch_args:
+        plan_id = plan.get("plan_id")
+        if not plan_id:
+            fails.append("FAIL no-plan-id: the plan has no top-level plan_id, so kahunaBranch cannot be named")
+        elif not fails:
+            for _order, _phase, wave in entries:
+                wid = str(wave["id"])
+                repo = wave_repo.get(wid)
+                if repo is None:
+                    continue
+                row = workspace[repo]
+                args = {
+                    "waveId": wid,
+                    "planId": plan_id,
+                    "issues": [int(i["number"]) for i in wave.get("issues", [])],
+                    "targetRepo": repo,
+                    "targetRepoDir": row["clone_path"],
+                    "protectedBranch": row.get("protected_branch", ""),
+                    "kahunaBranch": f"kahuna/{plan_id}-{wid}",
+                    "mode": "interactive",
+                }
+                if "dispatch" in wave:
+                    args["dispatch"] = wave["dispatch"]
+                lines.append(args)
+    return fails, warns, lines, n_waves, len(used)
+
+
+def _verify_clone(repo: str, cpath: str) -> list[str]:
+    if not os.path.isdir(cpath):
+        return [f"FAIL clone-origin: {repo} clone path {cpath} does not exist"]
+    try:
+        out = subprocess.run(
+            ["git", "-C", cpath, "remote", "get-url", "origin"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return [f"FAIL clone-origin: {repo} could not read origin of {cpath}: {exc}"]
+    if out.returncode != 0:
+        return [f"FAIL clone-origin: {repo} clone {cpath} has no readable origin remote"]
+    found = _origin_slug(out.stdout)
+    if found.lower() != repo.lower():
+        return [f"FAIL clone-origin: {cpath} has origin {found!r}, but WORKSPACE says {repo}"]
+    return []
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="wave-plan-check",
+        description="Validate a multi-repo wave plan against a WORKSPACE table before the wave engine launches.",
+        epilog="Exit codes: 0 pass, 1 findings, 2 usage error or unreadable input.",
+    )
+    parser.add_argument("plan", help="plan JSON, as given to `wave-status init`")
+    parser.add_argument("--workspace", required=True, help="markdown table or JSON list: slug, clone path, forge, protected branch")
+    parser.add_argument("--verify-clones", action="store_true", help="check each clone exists and its origin names the slug")
+    parser.add_argument("--launch-args", action="store_true", help="after a pass, print one JSON launch-args object per wave")
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if exc.code in (0, None) else 2
+    try:
+        plan = load_plan(Path(args.plan))
+        workspace = load_workspace(Path(args.workspace))
+        fails, warns, lines, n_waves, n_repos = check(plan, workspace, args.verify_clones, args.launch_args)
+    except InputError as exc:
+        print(f"wave-plan-check: {exc}", file=sys.stderr)
+        return 2
+    except (TypeError, ValueError, KeyError, AttributeError) as exc:
+        # Backstop: validate_shape should have caught a malformed plan; never show a traceback.
+        print(f"wave-plan-check: malformed input: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+    for line in warns:
+        print(line)
+    for line in fails:
+        print(line)
+    if fails:
+        return 1
+    print(f"PASS {n_waves} waves, {n_repos} repos")
+    for obj in lines:
+        print(json.dumps(obj, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
