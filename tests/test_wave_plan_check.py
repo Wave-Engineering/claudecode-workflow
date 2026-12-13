@@ -179,7 +179,30 @@ def test_rule_cross_repo_flag(tmp_path: Path) -> None:
     plan["phases"][0]["target_repos"] = ["acme/somewhere-else"]
     out = run(tmp_path, plan)
     assert out.returncode == 1
-    assert "FAIL cross-repo-flag" in out.stdout
+    # one finding per phase, not one per wave (the phase here has two waves)
+    assert out.stdout.count("FAIL cross-repo-flag") == 1
+
+
+def test_rule_duplicate_issue(tmp_path: Path) -> None:
+    plan = _plan()
+    plan["phases"][0]["waves"][1]["issues"].append({"number": 11, "title": "again", "repo": PROVIDER, "deps": []})
+    out = run(tmp_path, plan)
+    assert out.returncode == 1
+    assert f"FAIL duplicate: {PROVIDER}#11 is in wave wave-1 and again in wave wave-2" in out.stdout
+
+
+def test_rule_duplicate_wave_id(tmp_path: Path) -> None:
+    plan = _plan()
+    plan["phases"][0]["waves"][1]["id"] = "wave-1"
+    out = run(tmp_path, plan)
+    assert out.returncode == 1
+    assert "FAIL duplicate: wave id wave-1" in out.stdout
+
+
+def test_same_number_in_two_repos_is_not_a_duplicate(tmp_path: Path) -> None:
+    plan = _plan()
+    plan["phases"][0]["waves"][1]["issues"].append({"number": 11, "title": "other 11", "repo": CONSUMER, "deps": []})
+    assert run(tmp_path, plan).returncode == 0
 
 
 @pytest.mark.parametrize("declared", [[CONSUMER], [CONSUMER, PROVIDER]])
@@ -292,6 +315,50 @@ def test_invalid_json_plan(tmp_path: Path) -> None:
 
 def test_plan_without_phases(tmp_path: Path) -> None:
     out = run(tmp_path, {"plan_id": "x"})
+    _assert_clean_exit_2(out)
+
+
+def _break(mutate):
+    plan = _plan()
+    mutate(plan)
+    return plan
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda p: p["phases"][0]["waves"][0]["issues"][0].update(number="abc"),
+        lambda p: p["phases"][0]["waves"][0]["issues"][0].update(number=None),
+        lambda p: p["phases"][0]["waves"][0]["issues"][0].update(number=True),
+        lambda p: p["phases"][0]["waves"][0]["issues"][0].update(deps=5),
+        lambda p: p["phases"][0]["waves"][0]["issues"][0].update(deps="12"),
+        lambda p: p["phases"][0]["waves"][0].update(issues=5),
+        lambda p: p["phases"][0].update(waves=5),
+        lambda p: p["phases"][0].update(target_repos=5),
+        lambda p: p["phases"][0].update(target_repos=[["x"]]),
+        lambda p: p["phases"][0].update(target_repos="acme/provider"),
+        lambda p: p["phases"][0]["waves"][0]["issues"].append("not-an-object"),
+        lambda p: p["phases"].append("not-an-object"),
+        lambda p: p["phases"][0]["waves"].append({"issues": []}),
+    ],
+    ids=[
+        "number-str", "number-null", "number-bool", "deps-int", "deps-str", "issues-int",
+        "waves-int", "target-int", "target-nested", "target-str", "issue-not-object",
+        "phase-not-object", "wave-without-id",
+    ],
+)
+def test_malformed_plan_shapes_exit_2_without_traceback(tmp_path: Path, mutate) -> None:
+    _assert_clean_exit_2(run(tmp_path, _break(mutate)))
+
+
+def test_binary_workspace_exits_2(tmp_path: Path) -> None:
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps(_plan()))
+    ws = tmp_path / "ws.md"
+    ws.write_bytes(b"\xff\xfe\x00| slug |\x80\x81")
+    out = subprocess.run(
+        [sys.executable, str(SCRIPT), str(plan), "--workspace", str(ws)], capture_output=True, text=True
+    )
     _assert_clean_exit_2(out)
 
 

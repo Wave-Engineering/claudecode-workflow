@@ -110,6 +110,8 @@ def load_workspace(path: Path) -> dict[str, dict]:
         raise InputError(f"workspace not found: {path}")
     except OSError as exc:
         raise InputError(f"workspace unreadable: {path}: {exc.strerror}")
+    except ValueError as exc:  # UnicodeDecodeError: a binary or non-UTF-8 file
+        raise InputError(f"workspace is not UTF-8 text: {path}: {exc}")
     if text.lstrip().startswith(("[", "{")):
         try:
             rows = _rows_from_json(json.loads(text))
@@ -131,7 +133,37 @@ def load_plan(path: Path) -> dict:
     plan = _load_json(path, "plan")
     if not isinstance(plan, dict) or not isinstance(plan.get("phases"), list):
         raise InputError(f"plan has no 'phases' list: {path}")
+    validate_shape(plan)
     return plan
+
+
+def _as_list(value, what: str) -> list:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise InputError(f"{what} must be a list")
+    return value
+
+
+def validate_shape(plan: dict) -> None:
+    """Reject a malformed plan up front, so the rules can assume its shape."""
+    for pi, phase in enumerate(plan["phases"]):
+        if not isinstance(phase, dict):
+            raise InputError(f"phase {pi} is not an object")
+        targets = phase.get("target_repos")
+        if targets is not None and not (isinstance(targets, list) and all(isinstance(t, str) for t in targets)):
+            raise InputError(f"phase {pi} target_repos must be a list of strings")
+        for wave in _as_list(phase.get("waves"), f"phase {pi} waves"):
+            if not isinstance(wave, dict) or "id" not in wave:
+                raise InputError(f"phase {pi} has a wave that is not an object with an 'id'")
+            wid = wave["id"]
+            for issue in _as_list(wave.get("issues"), f"wave {wid} issues"):
+                if not isinstance(issue, dict):
+                    raise InputError(f"wave {wid} has an issue that is not an object")
+                number = issue.get("number")
+                if isinstance(number, bool) or not isinstance(number, int):
+                    raise InputError(f"wave {wid} has an issue whose 'number' is not an integer")
+                _as_list(issue.get("deps"), f"wave {wid} issue {number} deps")
 
 
 def issue_repo(plan: dict, issue: dict) -> str | None:
@@ -194,12 +226,16 @@ def check(plan: dict, workspace: dict[str, dict], verify_clones: bool, launch_ar
     placed: dict[tuple[str, int], tuple[int, str]] = {}  # (repo, n) -> (order, wave id)
     wave_repo: dict[str, str] = {}
     phase_repos: dict[int, set[str]] = {}
+    seen_waves: set[str] = set()
     n_waves = 0
 
     entries = list(_waves(plan))
     for order, phase, wave in entries:
         n_waves += 1
         wid = str(wave["id"])
+        if wid in seen_waves:
+            fails.append(f"FAIL duplicate: wave id {wid} is used more than once")
+        seen_waves.add(wid)
         repos: set[str] = set()
         for issue in wave.get("issues", []) or []:
             if not isinstance(issue, dict) or "number" not in issue:
@@ -212,7 +248,12 @@ def check(plan: dict, workspace: dict[str, dict], verify_clones: bool, launch_ar
                 )
                 continue
             repos.add(repo)
-            placed[(repo, int(issue["number"]))] = (order, wid)
+            key = (repo, issue["number"])
+            if key in placed:
+                fails.append(
+                    f"FAIL duplicate: {repo}#{issue['number']} is in wave {placed[key][1]} and again in wave {wid}"
+                )
+            placed[key] = (order, wid)
         phase_repos.setdefault(id(phase), set()).update(repos)
         if len(repos) > 1:
             fails.append(
@@ -265,7 +306,7 @@ def check(plan: dict, workspace: dict[str, dict], verify_clones: bool, launch_ar
             fails.extend(_verify_clone(repo, cpath))
 
     default = plan.get("repo") if isinstance(plan.get("repo"), str) else None
-    for _order, phase, _wave in entries:
+    for phase in plan["phases"]:
         declared = phase.get("target_repos")
         if declared is None:
             continue
@@ -345,6 +386,10 @@ def main(argv: list[str] | None = None) -> int:
         fails, warns, lines, n_waves, n_repos = check(plan, workspace, args.verify_clones, args.launch_args)
     except InputError as exc:
         print(f"wave-plan-check: {exc}", file=sys.stderr)
+        return 2
+    except (TypeError, ValueError, KeyError, AttributeError) as exc:
+        # Backstop: validate_shape should have caught a malformed plan; never show a traceback.
+        print(f"wave-plan-check: malformed input: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
     for line in warns:
         print(line)

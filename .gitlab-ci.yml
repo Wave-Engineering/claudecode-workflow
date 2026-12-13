@@ -7,7 +7,7 @@ validate:
   image: ubuntu:24.04
   before_script:
     - apt-get update -qq && apt-get install -y -qq shellcheck golang-go > /dev/null 2>&1
-    - GOBIN=/usr/local/bin go install mvdan.cc/sh/v3/cmd/shfmt@latest
+    - GOBIN=/usr/local/bin go install mvdan.cc/sh/v3/cmd/shfmt@v3.12.0
   script:
     - ./scripts/ci/validate.sh
   rules:

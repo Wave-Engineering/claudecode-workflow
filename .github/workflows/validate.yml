@@ -28,7 +28,10 @@ jobs:
 
       - name: Install shfmt
         run: |
-          GOBIN=/usr/local/bin go install mvdan.cc/sh/v3/cmd/shfmt@latest
+          # Pinned: @latest drifted to a stricter v3.15.0 and failed validate on files
+          # nobody touched (#1496). The tree is formatted for v3.12.0; bump this and
+          # reformat together.
+          GOBIN=/usr/local/bin go install mvdan.cc/sh/v3/cmd/shfmt@v3.12.0
 
       # Pinned release tarball, checksum-verified, hermetic — no piped
       # installer — mirrors containers/oakandwave-workflow/Dockerfile's own
