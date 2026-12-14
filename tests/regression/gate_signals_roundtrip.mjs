@@ -769,6 +769,11 @@ try {
     assert.equal(g({ verdict: 'ORACLE_REQUIRED', ...T, warnings }).passed, false, warnings[0])
   }
   assert.equal(g({ verdict: 'ORACLE_REQUIRED', ...T, detail: 'timed out' }).passed, false, 'a timeout in the detail')
+  assert.equal(g({ verdict: ' ORACLE_REQUIRED\n', ...T }).passed, true, 'whitespace around the verdict is trimmed')
+  assert.equal(g({ verdict: 'ORACLE_REQUIRED (Dockerfile)', ...T }).passed, false, 'anything but the exact verdict HOLDs')
+  assert.equal(g({ verdict: 'ORACLE_REQUIRED', ...T, warnings: ['required file missing from the probe cache'] }).passed, false, 'a "missing" warning HOLDs (fail toward the HOLD)')
+  assert.equal(commutativityVerdict({ signal: 'commutativity', passed: true, detail: 'x', verdict: '' }).passed, true, 'an empty verdict is "no verdict": the agent\'s passed stands, as before')
+  assert.equal(commutativityVerdict({ signal: 'commutativity', passed: false, detail: 'x', verdict: '  ' }).passed, false)
   // STRONG / MEDIUM pass, and the agent cannot pass a verdict it was not given
   assert.equal(g({ verdict: 'STRONG' }).passed, true); assert.equal(g({ verdict: 'MEDIUM' }).passed, true)
   assert.equal(g({ verdict: 'WEAK', passed: true, ...T }).passed, false, 'the agent\'s passed:true cannot override a WEAK verdict')

@@ -249,8 +249,10 @@ placeholder stubs. The seam contracts (the interface each fill honors) live in
   pipeline-must-succeed: the train re-runs the pipeline over the tree that lands and refuses a red one, which
   is the check `ORACLE_REQUIRED` asks for. The signal agent reports the verdict, its warnings and the two
   project facts as the forge printed them; `commutativityVerdict` decides in code. `WEAK`,
-  `PROBE_UNAVAILABLE`, a timeout posing as `ORACLE_REQUIRED`, a fact that is not exactly `true`, and any
-  GitHub project (no train fact) still HOLD. The waiver changes the gate only: a train's `pr_merge`
+  `PROBE_UNAVAILABLE`, a timeout the probe's warnings or the agent's detail identify as one (best effort: a
+  bare timeout body with neither is not recognisable), a fact that is not exactly `true`, and any GitHub
+  project (no train fact) still HOLD. The CI signal still has to pass: the waiver removes the commutativity
+  HOLD only. The waiver changes the gate only: a train's `pr_merge`
   reports `enrolled` with `merged:false`, which the promote step's pinned-merge check does not count as
   landed (it lands `landed-unproven`, for a person to verify) until a train promotion is made to wait for the merge.
 
