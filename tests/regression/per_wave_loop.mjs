@@ -683,7 +683,7 @@ await check('reconcile, one flight: no local full suite, landed on its graded he
   assert.ok(p.length > 0, 'reconcile ran')
   assert.ok(!p.includes('then the FULL suite') && !p.includes(FULL_SUITE_LINE), 'no local full suite')
   assert.ok(p.includes('ONE flight') && p.includes('deferred to required CI'), 'says why, and what suite_summary records')
-  assert.ok(p.includes('pr_merge(number=<its PR>, expected_head_sha="<its graded head>")'), 'the pinned merge is untouched')
+  assert.ok(p.includes('pr_merge(repo=Example-Org/harness-target, number=<its PR>, expected_head_sha="<its graded head>")'), 'the pinned merge is untouched (and names the wave repo, #1517)')
 })
 
 await check('reconcile, two flights: commutativity_verify kept, the suite deferred to CI', async () => {
