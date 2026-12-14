@@ -29,9 +29,9 @@
 # THE DECLARED COMMAND MUST BE EXACTLY `oaw-factory grant check`. The declaration is a field in a
 # project file, so it must not be able to name an arbitrary program for this gate to execute.
 #
-# THE ARGUMENTS ARE FIXED. The command gets exactly `--repo <slug> --pr <N> --head <sha>`, no stdin, a
-# timeout, and never `--dry-run` (which by design never grants). The agent's identity is the factory
-# tooling's to read from the session, never an argument here.
+# THE ARGUMENTS ARE FIXED. The command gets exactly `--repo <slug> --pr <N> --head <sha> --agent <name>`,
+# no stdin, a timeout, and never `--dry-run` (which by design never grants) or `--approve`. Every value
+# is validated before it reaches the command. <name> is the merging agent's own Dev-Name (#1511).
 #
 # RUN IT LAST. `grant check` casts the approver's approval as a side effect. /precheck must run this
 # only after the mechanical pass is established (the checklist, the AC gate, CI, the dependency scan,

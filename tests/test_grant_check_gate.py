@@ -301,6 +301,8 @@ def test_the_mismatch_reasons_name_what_differed(world):
         {"agent": "dev alpha"},
         {"agent": "dev;id"},
         {"agent": "dev$(id)"},
+        {"agent": "dev\n"},
+        {"agent": "dev\nextra"},
     ],
 )
 def test_bad_arguments_exit_2_and_run_nothing(world, bad):
