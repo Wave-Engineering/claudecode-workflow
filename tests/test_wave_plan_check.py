@@ -476,3 +476,208 @@ def test_workspace_without_rows(tmp_path: Path) -> None:
 def test_missing_workspace_flag_is_usage_error(tmp_path: Path) -> None:
     out = subprocess.run([sys.executable, str(SCRIPT), str(tmp_path / "p.json")], capture_output=True, text=True)
     assert out.returncode == 2
+
+
+# ── --record: the dispatch record's ci_authoritative / full_pipeline reach the launch args (#1522) ─────────
+
+
+def _record_yaml(w1_extra: str = "", w2_extra: str = "", wave_ids: tuple[str, str] = ("wave-1", "wave-2")) -> str:
+    """A dispatch block in the shape oaw-factory's `dispatch lint` accepts (templates/dispatch-record.md)."""
+    return (
+        "dispatch:\n"
+        '  feature: acme/plan#7\n'
+        "  supersedes: none\n"
+        '  plan_id: "feat-7"\n'
+        "  waves:\n"
+        f"    {wave_ids[0]}:\n"
+        f"      project: {PROVIDER}\n"
+        "      base: main\n"
+        "      handoff: docs/handoff.md\n"
+        "      stories: [11, 12]\n"
+        f"{w1_extra}"
+        f"    {wave_ids[1]}:\n"
+        f"      project: {CONSUMER}\n"
+        "      base: trunk\n"
+        "      handoff: docs/handoff.md\n"
+        "      stories: [21]\n"
+        f"{w2_extra}"
+        "  dispatched: 2026-12-14\n"
+    )
+
+
+def _note(block: str) -> str:
+    return f"Dispatch record, amendment 1.\n\n```yaml\n{block}```\n\nWhy: because.\n"
+
+
+def _run_record(tmp_path: Path, record_text: str, *, extra=("--launch-args",), plan=None, stdin: str | None = None):
+    rec = tmp_path / "record.md"
+    rec.write_text(record_text, encoding="utf-8")
+    plan_path = tmp_path / "plan.json"
+    plan_path.write_text(json.dumps(_plan() if plan is None else plan), encoding="utf-8")
+    ws_path = tmp_path / "workspace.md"
+    ws_path.write_text(_md_table(WORKSPACE_ROWS), encoding="utf-8")
+    argv = [sys.executable, str(SCRIPT), str(plan_path), "--workspace", str(ws_path), *extra]
+    argv += ["--record", "-"] if stdin is not None else ["--record", str(rec)]
+    return subprocess.run(argv, capture_output=True, text=True, input=stdin)
+
+
+def _objs(out: subprocess.CompletedProcess) -> list[dict]:
+    return [json.loads(line) for line in out.stdout.splitlines() if line.startswith("{")]
+
+
+def test_record_ci_authoritative_true_emits_the_arg_only_for_that_wave(tmp_path: Path) -> None:
+    out = _run_record(tmp_path, _note(_record_yaml(w1_extra="      ci_authoritative: true\n")))
+    assert out.returncode == 0, out.stdout + out.stderr
+    objs = _objs(out)
+    assert objs[0]["ciAuthoritative"] is True
+    assert "ciAuthoritative" not in objs[1] and "fullPipeline" not in objs[0]
+
+
+@pytest.mark.parametrize("extra", ["", "      ci_authoritative: false\n"])
+def test_record_ci_authoritative_false_or_absent_emits_no_key(tmp_path: Path, extra: str) -> None:
+    out = _run_record(tmp_path, _note(_record_yaml(w1_extra=extra)))
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert all("ciAuthoritative" not in o and "fullPipeline" not in o for o in _objs(out))
+
+
+def test_record_full_pipeline_is_passed_through_unchanged(tmp_path: Path) -> None:
+    fp = '      full_pipeline: {jobs: [unit, integration], trigger: "push to kahuna/feat-7-wave-2"}\n'
+    out = _run_record(tmp_path, _note(_record_yaml(w2_extra=fp)))
+    assert out.returncode == 0, out.stdout + out.stderr
+    objs = _objs(out)
+    assert objs[1]["fullPipeline"] == {"jobs": ["unit", "integration"], "trigger": "push to kahuna/feat-7-wave-2"}
+    assert "fullPipeline" not in objs[0]
+
+
+def test_record_other_launch_args_are_unchanged(tmp_path: Path) -> None:
+    base = _objs(run(tmp_path, _plan(), extra=("--launch-args",)))
+    out = _run_record(tmp_path, _note(_record_yaml(w1_extra="      ci_authoritative: true\n")))
+    got = _objs(out)
+    assert {k: v for k, v in got[0].items() if k != "ciAuthoritative"} == base[0]
+    assert got[1] == base[1]
+
+
+def test_record_both_keys_on_one_wave_is_refused(tmp_path: Path) -> None:
+    both = "      ci_authoritative: true\n      full_pipeline: {jobs: [unit], trigger: go}\n"
+    out = _run_record(tmp_path, _note(_record_yaml(w1_extra=both)))
+    assert out.returncode == 1
+    assert "FAIL record-both: wave wave-1" in out.stdout
+    assert _objs(out) == [], "no launch args are printed when a finding stands"
+
+
+def test_record_ci_authoritative_false_with_full_pipeline_is_fine(tmp_path: Path) -> None:
+    both = "      ci_authoritative: false\n      full_pipeline: {jobs: [unit], trigger: go}\n"
+    out = _run_record(tmp_path, _note(_record_yaml(w1_extra=both)))
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert _objs(out)[0]["fullPipeline"] == {"jobs": ["unit"], "trigger": "go"}
+
+
+@pytest.mark.parametrize(
+    ("extra", "rule"),
+    [
+        ('      ci_authoritative: "true"\n', "record-ci-authoritative"),
+        ("      ci_authoritative: 1\n", "record-ci-authoritative"),
+        ("      full_pipeline: [unit]\n", "record-full-pipeline"),
+        ("      full_pipeline: {jobs: [], trigger: go}\n", "record-full-pipeline"),
+        ("      full_pipeline: {jobs: [unit, 7], trigger: go}\n", "record-full-pipeline"),
+        ("      full_pipeline: {jobs: unit, trigger: go}\n", "record-full-pipeline"),
+        ("      full_pipeline: {jobs: [unit], trigger: 5}\n", "record-full-pipeline"),
+        ("      full_pipeline: {jobs: [unit], trigger: go, extra: x}\n", "record-full-pipeline"),
+    ],
+)
+def test_record_bad_values_are_findings(tmp_path: Path, extra: str, rule: str) -> None:
+    out = _run_record(tmp_path, _note(_record_yaml(w1_extra=extra)))
+    assert out.returncode == 1, out.stdout + out.stderr
+    assert f"FAIL {rule}: wave wave-1" in out.stdout
+    assert _objs(out) == []
+
+
+def test_record_wave_missing_from_the_record_is_a_finding(tmp_path: Path) -> None:
+    out = _run_record(tmp_path, _note(_record_yaml(wave_ids=("wave-1", "wave-9"))))
+    assert out.returncode == 1
+    assert "FAIL record-wave-mismatch: plan wave wave-2 is not in the dispatch record" in out.stdout
+    assert "FAIL record-wave-mismatch: dispatch record wave wave-9 is not in the plan" in out.stdout
+    assert _objs(out) == []
+
+
+@pytest.mark.parametrize("how", ["note", "bare", "stdin"])
+def test_record_forms_give_identical_results(tmp_path: Path, how: str) -> None:
+    block = _record_yaml(w1_extra="      ci_authoritative: true\n")
+    if how == "stdin":
+        out = _run_record(tmp_path, "unused", stdin=_note(block))
+    else:
+        out = _run_record(tmp_path, _note(block) if how == "note" else block)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert [o.get("ciAuthoritative") for o in _objs(out)] == [True, None]
+
+
+def test_record_with_tilde_fence_and_other_blocks_in_the_note(tmp_path: Path) -> None:
+    note = "Intro.\n\n```bash\necho hi\n```\n\n~~~yaml\n" + _record_yaml(w1_extra="      ci_authoritative: true\n") + "~~~\n"
+    out = _run_record(tmp_path, note)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert _objs(out)[0]["ciAuthoritative"] is True
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "just prose, no yaml\n",
+        "dispatch: not-a-mapping\n",
+        "dispatch:\n  plan_id: x\n",
+        "dispatch:\n  waves: {}\n",
+        "dispatch: [unclosed\n",
+        "```yaml\ndispatch:\n  waves: {wave-1: {}}\n```\n\n```yaml\ndispatch:\n  waves: {wave-2: {}}\n```\n",
+    ],
+)
+def test_record_unusable_input_exits_2_without_a_traceback(tmp_path: Path, text: str) -> None:
+    out = _run_record(tmp_path, text)
+    _assert_clean_exit_2(out)
+
+
+def test_record_missing_file_exits_2(tmp_path: Path) -> None:
+    plan_path = tmp_path / "plan.json"
+    plan_path.write_text(json.dumps(_plan()))
+    ws = tmp_path / "ws.md"
+    ws.write_text(_md_table(WORKSPACE_ROWS))
+    out = subprocess.run(
+        [sys.executable, str(SCRIPT), str(plan_path), "--workspace", str(ws), "--record", str(tmp_path / "nope.md")],
+        capture_output=True,
+        text=True,
+    )
+    _assert_clean_exit_2(out)
+
+
+def test_record_without_launch_args_still_validates(tmp_path: Path) -> None:
+    both = "      ci_authoritative: true\n      full_pipeline: {jobs: [unit], trigger: go}\n"
+    out = _run_record(tmp_path, _note(_record_yaml(w1_extra=both)), extra=())
+    assert out.returncode == 1 and "record-both" in out.stdout
+    ok = _run_record(tmp_path, _note(_record_yaml()), extra=())
+    assert ok.returncode == 0 and _objs(ok) == []
+
+
+def test_record_without_pyyaml_exits_2_and_the_rest_still_works(tmp_path: Path) -> None:
+    """PyYAML is imported only for --record: without it the flag fails cleanly and nothing else changes."""
+    plan_path = tmp_path / "plan.json"
+    plan_path.write_text(json.dumps(_plan()))
+    ws = tmp_path / "ws.md"
+    ws.write_text(_md_table(WORKSPACE_ROWS))
+    rec = tmp_path / "record.md"
+    rec.write_text(_record_yaml())
+    shim = f"import sys, runpy; sys.modules['yaml'] = None; sys.argv = sys.argv[1:]; runpy.run_path({str(SCRIPT)!r}, run_name='__main__')"
+    base = [sys.executable, "-c", shim, "wave-plan-check", str(plan_path), "--workspace", str(ws)]
+    with_record = subprocess.run([*base, "--record", str(rec)], capture_output=True, text=True)
+    _assert_clean_exit_2(with_record)
+    assert "PyYAML" in with_record.stderr
+    plain = subprocess.run([*base, "--launch-args"], capture_output=True, text=True)
+    assert plain.returncode == 0, plain.stdout + plain.stderr
+
+
+def test_no_record_flag_leaves_the_output_unchanged(tmp_path: Path) -> None:
+    out = run(tmp_path, _plan(), extra=("--launch-args",))
+    assert all("ciAuthoritative" not in o and "fullPipeline" not in o for o in _objs(out))
+
+
+def test_help_documents_record() -> None:
+    out = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True)
+    assert "--record" in out.stdout
