@@ -166,7 +166,14 @@ export function bindScanToGradedHead(signals) {
 // (#1052): a bad wave integrated into a campaign poisons every later wave built on top of it, and
 // unpicking it costs more than the HOLD did — the campaign branch buys the protected branch
 // safety, not the gate laxity.
-export function commutativitySignalPrompt({ waveId, kahunaBranch, integrationBase, targetRepoDir }) {
+//
+// #1525 — ONE waiver, graded in code (`commutativityVerdict`), never by the agent: on a GitLab project with a
+// merge train and pipeline-must-succeed, an ORACLE_REQUIRED verdict (the probe's "run the tests": it is what a
+// modified Dockerfile, lockfile or CI yaml returns) is not a HOLD. The train re-runs the pipeline over the tree
+// that will land and refuses the merge when it is red, which is the check ORACLE_REQUIRED asks for. The agent
+// only reports the verdict and the two project facts as it read them.
+export function commutativitySignalPrompt({ waveId, kahunaBranch, integrationBase, targetRepoDir, targetRepo }) {
+  const enc = `<url-encoded ${targetRepo}>`
   return [
     `Trust-gate COMMUTATIVITY signal for wave ${waveId}.`,
     `Call sdlc-server commutativity_verify in SINGLE-TARGET mode — the KAHUNA composed-diff safety gate:`,
@@ -179,8 +186,61 @@ export function commutativitySignalPrompt({ waveId, kahunaBranch, integrationBas
     `must HOLD for a human), per the tool's documented contract. Do NOT try to adjudicate ORACLE_REQUIRED`,
     `yourself by running the suite — that is the reconcile node's job during integration; the GATE's job is`,
     `to refuse auto-promotion of anything the probe cannot prove safe.`,
-    `Do NOT do any other work. Return signal="commutativity", passed (bool), detail (the verdict + 1 line).`,
+    ...(targetRepo
+      ? [
+          ``,
+          `ALSO report two facts about the project's merge train, read from the forge, never inferred (#1525). They are`,
+          `evidence for the gate, which decides in code; your own \`passed\` stays the strict predicate above.`,
+          `  GitLab: glab api "projects/${enc}" | jq '{merge_trains_enabled, only_allow_merge_if_pipeline_succeeds}'`,
+          `  GitHub, or a read that fails or omits a field: report null for the fact. Never guess true.`,
+          `Copy the verdict EXACTLY as commutativity_verify printed it (STRONG, MEDIUM, WEAK, ORACLE_REQUIRED or`,
+          `PROBE_UNAVAILABLE) and copy any warnings it printed, verbatim, one string each (an empty list if none).`,
+        ]
+      : []),
+    `Do NOT do any other work. Return signal="commutativity", passed (bool), detail (the verdict + 1 line)${
+      targetRepo ? `,\nverdict (the raw verdict), warnings (string[]), merge_trains_enabled (bool|null), pipeline_must_succeed (bool|null)` : ''
+    }.`,
   ].join('\n')
+}
+
+// The commutativity signal's structured return (#1525): SIG plus the raw evidence the gate grades in code.
+export const COMMUTATIVITY_SIGNAL = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['signal', 'passed'],
+  properties: {
+    signal: { type: 'string' },
+    passed: { type: 'boolean' },
+    detail: { type: 'string' },
+    verdict: { type: 'string' },
+    warnings: { type: 'array', items: { type: 'string' } },
+    merge_trains_enabled: { type: ['boolean', 'null'] },
+    pipeline_must_succeed: { type: ['boolean', 'null'] },
+  },
+}
+
+// Grades the commutativity evidence. No `verdict` (the old shape, or an agent that did not report one): the
+// agent's own `passed` stands, exactly as before #1525. With a verdict, `passed` is recomputed here, so an agent
+// cannot pass a wave the evidence does not pass. The only addition over STRONG/MEDIUM: ORACLE_REQUIRED passes
+// when BOTH train facts are exactly `true` and no warning says the probe timed out or was unavailable.
+export function commutativityVerdict(raw) {
+  const sig = (passed, detail) => ({ signal: 'commutativity', passed, detail })
+  if (raw === null || typeof raw !== 'object') return sig(false, 'signal returned no result — conservative-fail (HOLD)')
+  const detail = typeof raw.detail === 'string' ? raw.detail : ''
+  if (typeof raw.verdict !== 'string' || raw.verdict.trim() === '') return { ...raw, signal: 'commutativity' }
+  const v = raw.verdict.trim()
+  if (v === 'STRONG' || v === 'MEDIUM') return sig(true, `${v}${detail ? `: ${detail}` : ''}`)
+  const warnings = Array.isArray(raw.warnings) ? raw.warnings.map(String) : []
+  const broken = warnings.some((w) => /time[d ]?-?\s*out|unavailable|not found|missing/i.test(w)) || /time[d ]?-?\s*out/i.test(detail)
+  const train = raw.merge_trains_enabled === true && raw.pipeline_must_succeed === true
+  if (v === 'ORACLE_REQUIRED' && train && !broken) {
+    return sig(true, `ORACLE_REQUIRED WAIVED (#1525): the project has a merge train with pipeline-must-succeed, which re-runs the pipeline over the tree that lands and refuses a red one${detail ? ` | ${detail}` : ''}`)
+  }
+  const why = v === 'ORACLE_REQUIRED'
+    ? broken ? 'the probe reported a timeout or an unavailable tool, so the verdict is not a real ORACLE_REQUIRED'
+      : `no waiver: merge_trains_enabled=${String(raw.merge_trains_enabled)}, pipeline_must_succeed=${String(raw.pipeline_must_succeed)} (both must be true)`
+    : 'only STRONG and MEDIUM pass; the probe could not prove the composed diff safe'
+  return sig(false, `${v} — conservative-fail (HOLD): ${why}${detail ? ` | ${detail}` : ''}`)
 }
 
 // ── Open the promotion PR (DRAFT) — runs FIRST in the gate, before the signals ─────────

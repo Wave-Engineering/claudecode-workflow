@@ -18,6 +18,8 @@ import {
   openPromotionPrPrompt,
   OPEN_PR_RESULT,
   commutativitySignalPrompt,
+  commutativityVerdict,
+  COMMUTATIVITY_SIGNAL,
   ciSignalPrompt,
   CI_WAIT_DEFAULT_SEC,
   ciWaitBudget,
@@ -745,6 +747,50 @@ try {
   assert.deepEqual(FLIGHT_CI_EVIDENCE.required, ['issue'])
   ok('flightCiPrompt gathers push, PR, ci_wait_run, ci_failed_jobs and both head reads, and never merges (#1356)')
 } catch (e) { bad('flight CI (#1356)', e) }
+
+// ── #1525: ORACLE_REQUIRED is waived on a merge-train project, and only there ─────────────────────
+try {
+  const T = { merge_trains_enabled: true, pipeline_must_succeed: true }
+  const raw = (o) => ({ signal: 'commutativity', passed: false, detail: 'probe said so', warnings: [], ...o })
+  const g = (o) => commutativityVerdict(raw(o))
+  // waived: a real ORACLE_REQUIRED, both facts exactly true, no warnings
+  const w = g({ verdict: 'ORACLE_REQUIRED', ...T })
+  assert.equal(w.passed, true); assert.match(w.detail, /WAIVED/); assert.match(w.detail, /merge train/)
+  // not waived: either fact false / null / missing / not the boolean true
+  for (const f of [{ merge_trains_enabled: false }, { pipeline_must_succeed: false }, { merge_trains_enabled: null }, { pipeline_must_succeed: null },
+    { merge_trains_enabled: 'true' }, { pipeline_must_succeed: 1 }, { merge_trains_enabled: undefined }, { pipeline_must_succeed: undefined }]) {
+    const r = g({ verdict: 'ORACLE_REQUIRED', ...T, ...f })
+    assert.equal(r.passed, false, JSON.stringify(f)); assert.match(r.detail, /no waiver/)
+  }
+  assert.equal(g({ verdict: 'ORACLE_REQUIRED' }).passed, false, 'no facts reported: no waiver')
+  // not waived on a train repo: every other verdict, and a timeout/unavailable body posing as ORACLE_REQUIRED
+  for (const verdict of ['WEAK', 'PROBE_UNAVAILABLE', 'weak', 'oracle_required', 'NOPE']) assert.equal(g({ verdict, ...T }).passed, false, verdict)
+  for (const warnings of [['probe timed out after 60s'], ['commutativity-probe not found on PATH'], ['Timeout'], ['tool unavailable']]) {
+    assert.equal(g({ verdict: 'ORACLE_REQUIRED', ...T, warnings }).passed, false, warnings[0])
+  }
+  assert.equal(g({ verdict: 'ORACLE_REQUIRED', ...T, detail: 'timed out' }).passed, false, 'a timeout in the detail')
+  assert.equal(g({ verdict: ' ORACLE_REQUIRED\n', ...T }).passed, true, 'whitespace around the verdict is trimmed')
+  assert.equal(g({ verdict: 'ORACLE_REQUIRED (Dockerfile)', ...T }).passed, false, 'anything but the exact verdict HOLDs')
+  assert.equal(g({ verdict: 'ORACLE_REQUIRED', ...T, warnings: ['required file missing from the probe cache'] }).passed, false, 'a "missing" warning HOLDs (fail toward the HOLD)')
+  assert.equal(commutativityVerdict({ signal: 'commutativity', passed: true, detail: 'x', verdict: '' }).passed, true, 'an empty verdict is "no verdict": the agent\'s passed stands, as before')
+  assert.equal(commutativityVerdict({ signal: 'commutativity', passed: false, detail: 'x', verdict: '  ' }).passed, false)
+  // STRONG / MEDIUM pass, and the agent cannot pass a verdict it was not given
+  assert.equal(g({ verdict: 'STRONG' }).passed, true); assert.equal(g({ verdict: 'MEDIUM' }).passed, true)
+  assert.equal(g({ verdict: 'WEAK', passed: true, ...T }).passed, false, 'the agent\'s passed:true cannot override a WEAK verdict')
+  // no verdict at all (the old shape): graded on `passed`, as before #1525
+  assert.equal(commutativityVerdict({ signal: 'commutativity', passed: true, detail: 'x' }).passed, true)
+  assert.equal(commutativityVerdict({ signal: 'commutativity', passed: false, detail: 'x' }).passed, false)
+  assert.equal(commutativityVerdict(null).passed, false); assert.equal(commutativityVerdict(undefined).passed, false)
+  // the prompt: with a target repo it asks for the facts and the raw verdict; without one it is the old text
+  const withRepo = commutativitySignalPrompt({ ...A, targetRepo: 'o/r' })
+  assert.match(withRepo, /projects\/<url-encoded o\/r>/)
+  assert.match(withRepo, /merge_trains_enabled/); assert.match(withRepo, /only_allow_merge_if_pipeline_succeeds/)
+  assert.match(withRepo, /report null for the fact/); assert.match(withRepo, /pipeline_must_succeed \(bool\|null\)/)
+  assert.doesNotMatch(commutativitySignalPrompt({ ...A, targetRepo: undefined }), /merge_trains_enabled/)
+  assert.deepEqual(COMMUTATIVITY_SIGNAL.required, ['signal', 'passed'])
+  assert.equal(COMMUTATIVITY_SIGNAL.additionalProperties, false)
+  ok('commutativityVerdict waives ORACLE_REQUIRED only on a train project (both facts true), never otherwise (#1525)')
+} catch (e) { bad('ORACLE_REQUIRED train waiver (#1525)', e) }
 
 console.log('')
 if (failures) { console.log(`  ${failures} assertion group(s) failed`); process.exit(1) }
