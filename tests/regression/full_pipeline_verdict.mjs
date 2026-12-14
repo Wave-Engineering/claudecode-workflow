@@ -145,6 +145,14 @@ check('#1515: the evidence schema accepts parent_ids', /"parent_ids"/.test(JSON.
   check('#1527: it re-reads the run list AND every run\'s jobs after a wait, and reports the last read', /re-read steps 2 and 3 IN FULL/.test(def) && /ALL the jobs of EVERY run/.test(def) && /Report what your LAST read printed, never a status from an earlier read/.test(def))
   check('#1527: the wait is read-only and says so when the budget runs out', /never start, re-run, retry or cancel a pipeline/.test(def) && /waited 420s; run #<id> still <status>/.test(def))
   check('#1527: the head-moved read comes after the final read', /4\. LAST, the head again, in case it moved while you read \(after the final read of step 3b\)/.test(def))
+  check('#1536: the wait also covers a head with NO run listed yet, within the same budget and interval', /THE SAME WAIT applies when step 2 listed NO run for the head at all \(#1536\)/.test(def) && /a pipeline appears a short while after a merge request is opened or a head is pushed/.test(def) && /sleep 30 seconds/.test(def) && /until a run for the head exists and none is in progress, or the 420s are spent/.test(def))
+  check('#1536: the step is skipped only when a run exists and none is in progress', /If NO run for the head is in progress AND at least one run for the head exists, skip this step/.test(def))
+  check('#1536: it says what to put in notes when no run ever appeared', /waited 420s; no run for the head appeared/.test(def) && /and if it ran out with NO run for the head, say so too/.test(def))
+  check('#1536: the budget override reaches the no-run wait too', /or the 2400s are spent/.test(big))
+  check('#1536: no run for the head after the budget is still a HOLD, unchanged', (() => {
+    const v = fullPipelineVerdict(ev([]), spec)
+    return v.passed === false && /no pipeline ran on the head/.test(v.detail)
+  })())
   check('#1527: a run still running after the budget is still a HOLD, unchanged', (() => {
     const v = fullPipelineVerdict(ev([{ ...green, jobs: [...jobs('success', GATES.slice(0, 3)), { name: GATES[3], status: 'running' }] }]), spec)
     return v.passed === false && new RegExp(`${GATES[3]}=running`).test(v.detail)
