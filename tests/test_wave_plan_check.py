@@ -178,6 +178,59 @@ def test_workspace_extra_is_only_a_warning(tmp_path: Path) -> None:
     assert "WARN workspace-extra: WORKSPACE row acme/unused" in out.stdout
 
 
+PLAN_REPO = "acme/incr/parent"
+PLAN_ROW = {"slug": PLAN_REPO, "clone_path": "/work/parent", "forge": "github", "protected_branch": "main"}
+
+
+def test_plan_repo_that_owns_no_wave_passes_and_is_not_extra(tmp_path: Path) -> None:
+    rows = WORKSPACE_ROWS + [PLAN_ROW]
+    out = run(tmp_path, _plan(), rows=rows, extra=("--plan-repo", PLAN_REPO))
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "workspace-extra" not in out.stdout
+    # without the flag the same input is still a pass, with the warning
+    bare = run(tmp_path, _plan(), rows=rows)
+    assert bare.returncode == 0
+    assert f"WARN workspace-extra: WORKSPACE row {PLAN_REPO}" in bare.stdout
+
+
+def test_plan_repo_with_no_row_fails(tmp_path: Path) -> None:
+    out = run(tmp_path, _plan(), extra=("--plan-repo", PLAN_REPO))
+    assert out.returncode == 1
+    assert f"FAIL plan-repo: --plan-repo {PLAN_REPO} has no WORKSPACE row" in out.stdout
+
+
+def test_plan_repo_on_another_forge_fails(tmp_path: Path) -> None:
+    rows = WORKSPACE_ROWS + [{**PLAN_ROW, "forge": "gitlab"}]
+    out = run(tmp_path, _plan(), rows=rows, extra=("--plan-repo", PLAN_REPO))
+    assert out.returncode == 1
+    assert "FAIL forge-mixed" in out.stdout
+
+
+def test_plan_repo_relative_clone_path_fails(tmp_path: Path) -> None:
+    rows = WORKSPACE_ROWS + [{**PLAN_ROW, "clone_path": "parent"}]
+    out = run(tmp_path, _plan(), rows=rows, extra=("--plan-repo", PLAN_REPO))
+    assert out.returncode == 1
+    assert f"FAIL clone-path: {PLAN_REPO}" in out.stdout
+
+
+def test_plan_repo_verify_clones_origin(tmp_path: Path) -> None:
+    prov = tmp_path / "provider"
+    cons = tmp_path / "consumer"
+    parent = tmp_path / "parent"
+    _git_clone_with_origin(prov, f"git@github.com:{PROVIDER}.git")
+    _git_clone_with_origin(cons, f"https://github.com/{CONSUMER}.git")
+    _git_clone_with_origin(parent, f"git@github.com:{PLAN_REPO}.git")
+    rows = copy.deepcopy(WORKSPACE_ROWS) + [dict(PLAN_ROW)]
+    rows[0]["clone_path"], rows[1]["clone_path"], rows[2]["clone_path"] = str(prov), str(cons), str(parent)
+    flags = ("--verify-clones", "--plan-repo", PLAN_REPO)
+    assert run(tmp_path, _plan(), rows=rows, extra=flags).returncode == 0
+
+    subprocess.run(["git", "-C", str(parent), "remote", "set-url", "origin", "git@github.com:acme/other.git"], check=True)
+    bad = run(tmp_path, _plan(), rows=rows, extra=flags)
+    assert bad.returncode == 1
+    assert "FAIL clone-origin" in bad.stdout and "acme/other" in bad.stdout
+
+
 def test_rule_forge_mixed(tmp_path: Path) -> None:
     rows = copy.deepcopy(WORKSPACE_ROWS)
     rows[1]["forge"] = "gitlab"
