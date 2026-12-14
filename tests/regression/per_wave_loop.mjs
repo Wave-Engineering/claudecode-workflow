@@ -10,7 +10,7 @@
 // node, so an integrated:false there was caused by that node.
 
 import assert from 'node:assert/strict'
-import { runPerWave, HARNESS_DEFAULT } from './per_wave_harness.mjs'
+import { runPerWave, HARNESS_DEFAULT, DEFAULT_ARGS } from './per_wave_harness.mjs'
 
 let failures = 0
 async function check(name, fn) {
@@ -634,6 +634,98 @@ await check('kahuna-bootstrap returns null → refuses loudly before any write',
   const run = await runPerWave({ responder: only({ 'kahuna-bootstrap:*': null }) })
   assert.ok(run.error && /could not establish the wave's integration branch/.test(run.error.message), `error was: ${run.error}`)
   assert.ok(!run.calls.some((c) => /^(plan|flight|merge|persist|gate):/.test(c.label)), 'nothing ran after the bootstrap')
+})
+
+// ── #1510: trust required CI for the full suite; drop the redundant local runs ──────────────────
+// The launcher says CI is authoritative (`ciAuthoritative: true`); the engine never guesses. Every
+// prompt is byte-for-byte what it was before unless that is strictly `true`.
+const promptOf = (run, prefix) => run.calls.find((c) => c.label.startsWith(prefix))?.prompt ?? ''
+const flat = (s) => String(s).split(/\s+/).join(' ')
+const FULL_GATE_LINE = '3. Run the project gate in your worktree (./scripts/ci/validate.sh + the test suite).'
+const FULL_SUITE_LINE = 'BEFORE merging, then the FULL suite.'
+const BOOTSTRAP_LINE = 'This push publishes no new code. Do not run the test suite or validate before it'
+const authoritative = { ...DEFAULT_ARGS, ciAuthoritative: true }
+
+await check('ci authoritative: the worker prompt runs targeted tests only, with a stated fallback', async () => {
+  const run = await runPerWave({ args: authoritative })
+  assert.equal(run.error, null, `the run threw: ${run.error?.stack || run.error}`)
+  const p = promptOf(run, 'flight:#1')
+  assert.ok(p.length > 0, 'a flight prompt was sent')
+  assert.ok(!p.includes(FULL_GATE_LINE) && !p.includes('validate.sh + the test suite'), 'no instruction to run validate.sh and the full suite')
+  assert.ok(p.includes('Run only the tests that cover the files you changed'), 'names the targeted run')
+  assert.ok(flat(p).includes('say so in concerns and run the full suite'), 'keeps the stated fallback')
+  assert.ok(run.logs.some((l) => l.includes('[#1510] CI authoritative: true')), 'the mode is logged')
+})
+
+for (const [what, value] of [['absent', undefined], ['false', false], ['the string "true"', 'true'], ['1', 1], ['null', null]]) {
+  await check(`ci not authoritative (${what}): all three prompts are exactly the pre-#1510 text`, async () => {
+    const args = value === undefined ? DEFAULT_ARGS : { ...DEFAULT_ARGS, ciAuthoritative: value }
+    const run = await runPerWave({ args })
+    assert.equal(run.error, null, `the run threw: ${run.error?.stack || run.error}`)
+    assert.ok(promptOf(run, 'flight:#1').includes(FULL_GATE_LINE), 'worker: the full gate line is intact')
+    assert.ok(flat(promptOf(run, 'flight:#1')).includes(`${FULL_GATE_LINE} The pre-push test gate + secret gate are deterministic HOOKS — they fire regardless; do not bypass.`), 'worker: the whole original step 3, both lines')
+    assert.ok(promptOf(run, 'merge:').includes(FULL_SUITE_LINE), 'reconcile: the full suite is still run')
+    const kahuna = /base_ref=(\S+)/.exec(promptOf(run, 'merge:'))?.[1]
+    assert.ok(kahuna, 'reconcile names its base_ref')
+    assert.ok(flat(promptOf(run, 'merge:')).includes(`3. Run the REAL sdlc-server tools: commutativity_verify (PAIRWISE mode across this group's branches — base_ref=${kahuna} — to prove the composed diff is safe to land) ${FULL_SUITE_LINE} The flight CI node opened each PR`), 'reconcile: the whole original step 3, both lines')
+    assert.ok(!promptOf(run, 'kahuna-bootstrap:').includes(BOOTSTRAP_LINE), 'bootstrap: no no-suite line')
+    assert.ok(run.logs.some((l) => l.includes('[#1510] CI authoritative: false')), 'the mode is logged')
+    if (value !== undefined && typeof value !== 'boolean') {
+      assert.ok(run.logs.some((l) => l.includes('ignoring ciAuthoritative')), 'a non-boolean value is logged and ignored')
+    }
+  })
+}
+
+await check('reconcile, one flight: no local full suite, landed on its graded head', async () => {
+  const run = await runPerWave({ args: { ...authoritative, issues: [1] } })
+  assert.equal(run.error, null, `the run threw: ${run.error?.stack || run.error}`)
+  const p = promptOf(run, 'merge:')
+  assert.ok(p.length > 0, 'reconcile ran')
+  assert.ok(!p.includes('then the FULL suite') && !p.includes(FULL_SUITE_LINE), 'no local full suite')
+  assert.ok(p.includes('ONE flight') && p.includes('deferred to required CI'), 'says why, and what suite_summary records')
+  assert.ok(p.includes('pr_merge(number=<its PR>, expected_head_sha="<its graded head>")'), 'the pinned merge is untouched')
+})
+
+await check('reconcile, two flights: commutativity_verify kept, the suite deferred to CI', async () => {
+  const run = await runPerWave({ args: { ...authoritative, dispatch: 'fan' } }) // 'fan' puts both issues in one group
+  assert.equal(run.error, null, `the run threw: ${run.error?.stack || run.error}`)
+  const p = promptOf(run, 'merge:')
+  assert.ok(p.includes('commutativity_verify (PAIRWISE mode across this group'), 'commutativity_verify is still required')
+  assert.ok(p.includes('BEFORE merging. Run NO local suite'), 'before merging, and no local suite')
+  assert.ok(!p.includes('then the FULL suite'), 'the full suite is not run locally')
+  assert.ok(p.includes('deferred to required CI'), 'suite_summary records the deferral')
+})
+
+await check('bootstrap: the prompt forbids a suite before the push when CI is authoritative', async () => {
+  const run = await runPerWave({ args: authoritative })
+  assert.ok(promptOf(run, 'kahuna-bootstrap:').includes(BOOTSTRAP_LINE), 'the no-suite line is present')
+})
+
+await check('flight-ci timeout: logs the CI wait budget warning and a concern, and nothing merges', async () => {
+  const run = await runPerWave({
+    args: { ...DEFAULT_ARGS, ciWaitSec: 420 },
+    responder: only({ 'flight-ci:#2': ciFor(2, { wait: { ok: true, final_status: 'timed_out' } }) }),
+  })
+  assertHalted(run, 'flight-ci-blocked:')
+  assert.ok(run.logs.some((l) => l.includes('[#1510] CI wait budget 420s is shorter than this pipeline; set "CI wait budget" in .claude-project.md')), 'the warning is logged')
+  assert.ok(run.result.concerns.some((c) => c.issue === 2 && /CI wait budget 420s is shorter than this pipeline/.test(c.concern)), 'and recorded as a concern')
+  assert.ok(!promptOf(run, 'merge:').includes('issue #2:'), 'the timed-out flight is not handed to reconcile')
+})
+
+await check('flight-ci timeout with an invalid ciWaitSec: the warning names the budget actually waited (420s)', async () => {
+  const run = await runPerWave({
+    args: { ...DEFAULT_ARGS, ciWaitSec: '1800 s' },
+    responder: only({ 'flight-ci:#2': ciFor(2, { wait: { ok: true, final_status: 'timed_out' } }) }),
+  })
+  assert.ok(run.logs.some((l) => l.includes('[#1510] CI wait budget 420s is shorter than this pipeline')), 'names 420s, not the invalid value')
+})
+
+await check('flight-ci red (not a timeout): no budget warning', async () => {
+  const billing = { ...ranJob, started_at: '2026-10-25T04:39:44Z', finished_at: '2026-10-25T04:39:44Z' }
+  const run = await runPerWave({
+    responder: only({ 'flight-ci:#2': ciFor(2, { wait: { ok: true, final_status: 'failure' }, failed_jobs: [billing, billing, billing] }) }),
+  })
+  assert.ok(!run.logs.some((l) => l.includes('CI wait budget')), 'only a timeout warns about the budget')
 })
 
 console.log('')

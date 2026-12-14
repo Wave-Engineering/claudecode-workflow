@@ -171,6 +171,18 @@ const CI_WAIT_SEC = params.ciWaitSec ?? CI_WAIT_DEFAULT_SEC
 if (ciWaitBudget(CI_WAIT_SEC) !== CI_WAIT_SEC) {
   log(`[#1302] ignoring ciWaitSec=${JSON.stringify(params.ciWaitSec)}: not an integer in [60, 3600] seconds; the CI signal waits ${CI_WAIT_DEFAULT_SEC}s. Fix the CI wait budget line in .claude-project.md.`)
 }
+// #1510: when the target repo's required CI is the merge authority (wave_ci_trust_level reports
+// `pre_merge_authoritative`), the flight CI node and the trust gate already run the FULL suite and validate
+// on the exact head being merged, so the worker, reconcile and kahuna-bootstrap prompts stop re-running them
+// locally (measured ~74% of engine step time, up to three local runs per issue). It is a LAUNCH argument,
+// strictly `true`, absent => false => every prompt is exactly what it was before. wave_ci_trust_level takes
+// no repo argument and reads the SESSION's repository, so only the launcher can say whether it describes
+// TARGET_REPO; the engine does not guess.
+const CI_AUTHORITATIVE = params.ciAuthoritative === true
+if (params.ciAuthoritative !== undefined && typeof params.ciAuthoritative !== 'boolean') {
+  log(`[#1510] ignoring ciAuthoritative=${JSON.stringify(params.ciAuthoritative)}: not a boolean, so local suites run as before.`)
+}
+log(`[#1510] CI authoritative: ${CI_AUTHORITATIVE}`)
 const PRESERVE_KAHUNA = IN_CAMPAIGN ? false : (params.preserveKahuna ?? false)
 if (IN_CAMPAIGN && params.preserveKahuna === true) {
   log(`[#1052] ignoring preserveKahuna:true — this wave integrates onto ${INTEGRATION_BASE}, so its kahuna is disposable (the campaign branch carries cross-wave state; see #892).`)
@@ -712,8 +724,18 @@ function workerPrompt(n, worktree, rework = null) {
     `   spec_acceptance_criteria, work_item (the issue body + AC are the executable contract).`,
     `2. Implement EXACTLY what the issue specifies. Where the story has a canonical acceptance test, run it as an`,
     `   ORACLE (self-authored tests are necessary but not sufficient — §9 verification ladder).`,
-    `3. Run the project gate in your worktree (./scripts/ci/validate.sh + the test suite). The pre-push test gate`,
-    `   + secret gate are deterministic HOOKS — they fire regardless; do not bypass.`,
+    ...(CI_AUTHORITATIVE
+      ? [
+          `3. Run only the tests that cover the files you changed (their test modules, or the project's targeted test`,
+          `   command). Do NOT run the full suite or ./scripts/ci/validate.sh: the flight CI node's required pipeline runs`,
+          `   both on your head, and its verdict is the gate (#1510). If a targeted run is impossible, say so in concerns`,
+          `   and run the full suite. The pre-push test gate + secret gate are deterministic HOOKS — they fire regardless;`,
+          `   do not bypass.`,
+        ]
+      : [
+          `3. Run the project gate in your worktree (./scripts/ci/validate.sh + the test suite). The pre-push test gate`,
+          `   + secret gate are deterministic HOOKS — they fire regardless; do not bypass.`,
+        ]),
     `4. Commit in your worktree (do NOT push — the flight CI node pushes it): use a wave-pattern commit message.`,
     `   You MAY make intra-flight fixes freely inside your worktree without asking (§3.2.3).`,
     `5. Do NOT run /precheck, /scp, /scpmr, /scpmmr or /mmr, and do NOT call pr_create, pr_ready or pr_merge (#1209).`,
@@ -752,8 +774,23 @@ function primeReconcilePrompt(built, merged) {
     `   Report it in needs_rework with the EXACT fix as the reason; the flight is re-dispatched with it (#1213).`,
     `   If you do change code on ONE flight's behalf anyway, list it in reconcile_applied_fix as`,
     `   {issue, summary} — never silently, so authorship and review stay visible.`,
-    `3. Run the REAL sdlc-server tools: commutativity_verify (PAIRWISE mode across this group's branches —`,
-    `   base_ref=${KAHUNA_BRANCH} — to prove the composed diff is safe to land) BEFORE merging, then the FULL suite.`,
+    ...(CI_AUTHORITATIVE
+      ? built.length === 1
+        ? [
+            `3. Only ONE flight is being landed this round, so the composed result is exactly its branch, whose head the flight CI node already`,
+            `   graded green on the full suite: land it on that graded head and run NO local suite (#1510). Set`,
+            `   suite_summary to "deferred to required CI (<the flight's CI run url, if you have it>)".`,
+          ]
+        : [
+            `3. Run the REAL sdlc-server tools: commutativity_verify (PAIRWISE mode across this group's branches —`,
+            `   base_ref=${KAHUNA_BRANCH} — to prove the composed diff is safe to land) BEFORE merging. Run NO local suite:`,
+            `   required CI runs the full suite on the composed result in the promotion PR's merge-result pipeline (the trust`,
+            `   gate's CI signal) (#1510). Set suite_summary to "deferred to required CI (<run url, if you have it>)".`,
+          ]
+      : [
+          `3. Run the REAL sdlc-server tools: commutativity_verify (PAIRWISE mode across this group's branches —`,
+          `   base_ref=${KAHUNA_BRANCH} — to prove the composed diff is safe to land) BEFORE merging, then the FULL suite.`,
+        ]),
     `   The flight CI node opened each PR and graded its CI green on the head shown: do NOT open PRs. Land each`,
     `   with sdlc-server pr_merge(repo=${TARGET_REPO}, number=<its PR>, expected_head_sha="<its graded head>"). If a merge refuses`,
     `   for ANY reason (ok=false: head_moved on GitLab, gh_pr_merge_failed on GitHub, where a stale pin is not`,
@@ -826,6 +863,13 @@ const kahunaBootstrap = await agent(
     ``,
     `Run every command FROM ${TARGET_REPO_DIR}.`,
     ``,
+    ...(CI_AUTHORITATIVE
+      ? [
+          `This push publishes no new code. Do not run the test suite or validate before it: the repo's local-testing`,
+          `rule does not apply to cutting the integration branch (#1510).`,
+          ``,
+        ]
+      : []),
     `1. Fetch: git -C ${TARGET_REPO_DIR} fetch origin`,
     `2. If origin/${KAHUNA_BRANCH} ALREADY EXISTS — REUSE it. Return created:false. Do NOT re-cut,`,
     `   reset, or force-push it: it carries the flights this wave already integrated (a resume), and`,
@@ -1014,6 +1058,14 @@ while (true) {
   const ciRework = graded.filter((g) => g.v.outcome === 'needs_rework').map(({ v }) => ({ issue: v.issue, reason: v.reason }))
   const ciBlocked = graded.filter((g) => g.v.outcome === 'blocked').map(({ v }) => v)
   for (const b of ciBlocked) log(`[#1356] flight #${b.issue} held out of reconcile: ${b.reason}`)
+  // #1510: a timeout is never a CI verdict (the flight stays blocked above), but a repo whose pipeline
+  // routinely outlasts the wait budget should be told so: `ciWaitSec` (#1302) is the knob, and nothing
+  // else says it exists. The warning goes to the log and to the run's concerns.
+  for (const b of ciBlocked.filter((x) => /final_status=timed_out/.test(String(x.reason)))) {
+    const msg = `CI wait budget ${ciWaitBudget(CI_WAIT_SEC)}s is shorter than this pipeline; set "CI wait budget" in .claude-project.md`
+    log(`[#1510] ${msg} (flight #${b.issue})`)
+    allConcerns.push({ issue: b.issue, concern: msg })
+  }
 
   // ── MERGE + RECONCILE (Prime(post-flight) — the ONLY cross-flight view) ──
   // #1210: same guard as the plan node. A failed reconcile tells us nothing about what landed, so
