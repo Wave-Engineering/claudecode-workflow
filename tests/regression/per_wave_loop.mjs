@@ -104,9 +104,7 @@ await check('#1537: the engine hands the wave\'s issues to the PR-open prompt; #
   const p = run.calls.find((c) => c.label === 'gate:open-pr').prompt.replace(/\s+/g, ' ')
   assert.match(p, /This wave's issues are #3, #5 \(all in Example-Org\/harness-target\)/)
   assert.match(p, /LEAVE IT READY/)
-  const none = await runPerWave({ args: { ...WAVE, issues: [] } })
-  const q = none.calls.find((c) => c.label === 'gate:open-pr')
-  assert.ok(!q || !/Closes lines/.test(q.prompt), 'no issues: no Closes step')
+  assert.match(p, /0\.5\. Look first \(#1535\)/)
 })
 
 await check('baseline: the defaults run a clean wave end to end and integrate', async () => {

@@ -247,10 +247,14 @@ placeholder stubs. The seam contracts (the interface each fill honors) live in
 - **#1535 / #1536 / #1537** — three gate fixes from a factory dev agent's close-out. (1) The PR-OPEN node no
   longer turns an already-ready promotion MR back into a draft on a re-run: it drafts only an MR it created,
   and leaves a ready one ready unless auto-merge, merge-when-pipeline-succeeds or a train enrollment is set on
-  it. (2) The `fullPipeline` wait (#1527) also applies when no run for the head has been listed yet, because a
+  it (the node first lists the open PRs for the pair, so it knows which case it is in, and drafts when it
+  cannot tell or cannot read the auto-merge state). Residual risk, stated plainly: a draft also kept a person
+  from turning on auto-merge between gate runs; a ready MR does not, so a person who enables auto-merge on a
+  ready promotion MR after the node ran can merge it before the gate decides. (2) The `fullPipeline` wait (#1527) also applies when no run for the head has been listed yet, because a
   pipeline appears a short while after an MR opens or a head is pushed; no run after the `ciWaitSec` budget
   still HOLDs. (3) The PR-OPEN node appends a `Closes #<n>` line to the promotion MR's body for each wave
-  issue that lacks one (body-only, idempotent, never blocks the PR-open), using the wave's `issues` arg.
+  issue that lacks one (body-only, idempotent, never blocks the PR-open), using the wave's `issues` arg; on
+  GitLab it edits the description through REST, because the kit's ready gate refuses every `glab mr update`.
 - **#1527** — the `fullPipeline` signal waits for runs still in progress. After reading the pipelines for the
   promotion head, its evidence agent re-reads them (the run list and every run's jobs) every 30 s while any
   run for the head is still going, up to the same `ciWaitSec` budget the CI signal uses (default 420 s, cap
