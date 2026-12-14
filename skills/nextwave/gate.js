@@ -365,7 +365,6 @@ export const FULL_PIPELINE_EVIDENCE = {
   properties: {
     head_sha: { type: 'string' }, // the promotion PR's head, read BEFORE the pipelines
     head_sha_final: { type: 'string' }, // the same head, read again AFTER the last read
-    target_sha: { type: 'string' }, // #1515: the integration base's tip, read LAST; a merge commit must be built on it
     runs: {
       type: 'array', // EVERY pipeline for the head or the MR, unfiltered, each with ALL its jobs
       items: {
@@ -424,20 +423,19 @@ export function fullPipelinePrompt({ waveId, kahunaBranch, integrationBase, targ
     `   For EVERY run in the list whose sha is NOT the head you read in step 1, read its commit and report the commit's`,
     `   parents exactly as printed, as that run's parent_ids (the gate binds the run to the head through them):`,
     `   glab api "projects/${enc}/repository/commits/<run sha>" | jq '.parent_ids'`,
-    `   A run whose sha IS the head needs no parent_ids. Never invent or reorder a parent.`,
+    `   A run whose sha IS the head needs no parent_ids. Never invent or reorder a parent. If a run's commit cannot be`,
+    `   read (a 404, a collected ref), report that run with no parent_ids: it is then skipped, and never passes.`,
     `3. For EACH run in step 2, ALL its jobs (page through every page; a run has more than one page of jobs more often than you think):`,
     `   GitHub: gh api --paginate "repos/${targetRepo}/actions/runs/<id>/jobs?per_page=100" | jq -s '[.[].jobs[] | {name, status: (.conclusion // .status)}]'`,
     `   GitLab: glab api --paginate "projects/${enc}/pipelines/<id>/jobs?per_page=100" | jq -s 'add // [] | [.[] | {name, status}]'`,
     `   Copy each job's name and status EXACTLY as the forge printed them. A job that is still running, skipped,`,
     `   manual or cancelled is reported with that status; never turn it into success, and never drop it.`,
-    `4. The head again, in case it moved while you read:`,
+    `4. LAST, the head again, in case it moved while you read:`,
     ...head('head_sha_final'),
-    `5. LAST, the target:`,
-    ...targetReadLines({ targetRepo, branch: integrationBase, field: 'target_sha' }).map((l) => `   ${l}`),
     ``,
     `Return head_sha (step 1), runs (steps 2-3: id, sha, ref, status, parent_ids where step 2 asks for them, and jobs for`,
-    `every run; [] if there are none), head_sha_final (step 4), target_sha (step 5), notes (1-2 sentences). Report what`,
-    `you READ. A missing fact holds the wave; it never passes it.`,
+    `every run; [] if there are none), head_sha_final (step 4), notes (1-2 sentences). Report what you READ. A missing`,
+    `fact holds the wave; it never passes it.`,
   ].join('\n')
 }
 
@@ -460,27 +458,27 @@ export function fullPipelineVerdict(ev, spec) {
     return hold(`the head moved while the pipelines were read (${head.slice(0, 8)} → ${ev.head_sha_final.slice(0, 8)})`)
   }
   if (!Array.isArray(ev.runs)) return hold('the pipelines were not reported')
-  // #1515: with merged results on, the MR pipeline runs on a temporary MERGE COMMIT, so its sha is never
-  // the head. It binds to the head by merge-result.js's rule: the commit has exactly two parents, the
-  // first the target branch's tip (read last) and the second the head. A merge commit built on an older
-  // tip tested a diff that no longer exists, so it is STALE and HOLDs. Nothing here makes a pass easier:
-  // the run must still contain every named job, each green, and a run with no parent_ids is graded as before.
-  const target = ev.target_sha
+  // #1515/#1519, the SHARED RULE (the factory's grant check applies the same one, so the two cannot
+  // disagree). A pipeline counts for the head when either:
+  //   1. it is a pipeline with sha == head; or
+  //   2. its ref is refs/merge-requests/<n>/merge or /train (never a branch or a detached /head run), its
+  //      commit has exactly two parents, and the SECOND is the head. With merged results on, the MR
+  //      pipeline runs on a temporary merge commit whose sha is never the head, and GitLab builds that
+  //      commit as [target side, source head].
+  // There is deliberately NO check that the first parent is the target's current tip. A branch pipeline
+  // (rule 1) tests the head against no target at all, so the check would be inconsistent; it would
+  // invalidate a green full pipeline on every push to a busy target; the target's required pipeline or the
+  // merge train re-tests the live target at merge time; and a /train car's first parent is the car ahead,
+  // never the target tip. THIS SIGNAL IS NOT A FRESHNESS CHECK: on a repo with no merge train GitLab can
+  // merge on a stale merged-results pipeline, and freshness there is the merge guard's job (base == tip in
+  // /precheck and /mmr). The engine's separate `ci` signal keeps its own tip check (#1356).
+  // Nothing else gets easier: every named job must still be present and green, and a run whose commit
+  // could not be read (no parent_ids) is skipped, never passed.
   const parentsOf = (r) => (Array.isArray(r.parent_ids) && r.parent_ids.length === 2 && r.parent_ids.every(isMergeSha) ? r.parent_ids : null)
-  // Only a merged-results run counts (merge-result.js rule 1: never a branch or detached run): its ref is
-  // refs/merge-requests/<n>/merge. A branch pipeline on a hand-built commit with the same parents does not.
-  const isMrMergeRef = (r) => typeof r.ref === 'string' && /^refs\/merge-requests\/\d+\/merge$/.test(r.ref)
-  const secondParentIsHead = ev.runs.filter((r) => r && r.sha !== head && isMrMergeRef(r) && parentsOf(r)?.[1] === head)
-  const bound = isMergeSha(target) ? secondParentIsHead.filter((r) => parentsOf(r)[0] === target) : []
+  const isMrMergeRef = (r) => typeof r.ref === 'string' && /^refs\/merge-requests\/\d+\/(merge|train)$/.test(r.ref)
+  const bound = ev.runs.filter((r) => r && r.sha !== head && isMrMergeRef(r) && parentsOf(r)?.[1] === head)
   const atHead = [...ev.runs.filter((r) => r && r.sha === head), ...bound]
   if (atHead.length === 0) {
-    if (secondParentIsHead.length > 0) {
-      const r = secondParentIsHead.reduce((a, b) => (Number(b.id) > Number(a.id) ? b : a))
-      if (!isMergeSha(target)) {
-        return hold(`the target tip was not read, so the merge-result pipeline #${r.id} cannot be bound to it`)
-      }
-      return hold(`STALE: the merge-result pipeline #${r.id} was built on target ${parentsOf(r)[0].slice(0, 8)}, and the target is now ${target.slice(0, 8)}. Re-run the MR pipeline to re-grade it`)
-    }
     return hold(`no pipeline ran on the head ${head.slice(0, 8)} (the jobs ${jobs.join(', ')} have not run on it)`)
   }
   if (atHead.some((r) => !Number.isInteger(r.id))) {
@@ -500,7 +498,7 @@ export function fullPipelineVerdict(ev, spec) {
   if (notGreen.length > 0) {
     return hold(`pipeline #${run.id} on the head ${head.slice(0, 8)} is not green: ${notGreen.join(', ')}`)
   }
-  const via = run.sha === head ? '' : ` (its merge commit ${String(run.sha).slice(0, 8)} merges the head onto the target tip ${target.slice(0, 8)})`
+  const via = run.sha === head ? '' : ` (a merge-ref run: its merge commit ${String(run.sha).slice(0, 8)} has the head as its second parent)`
   return sig(true, `PASS: pipeline #${run.id} on the head ${head.slice(0, 8)}${via} has every named job green (${jobs.join(', ')})${notes}`, { head })
 }
 
