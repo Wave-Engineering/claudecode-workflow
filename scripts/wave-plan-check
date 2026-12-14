@@ -229,6 +229,13 @@ def check(plan: dict, workspace: dict[str, dict], verify_clones: bool, launch_ar
     seen_waves: set[str] = set()
     n_waves = 0
 
+    project = plan.get("project")
+    if not (isinstance(project, str) and project.strip()):
+        fails.append(
+            "FAIL no-project: the plan has no top-level 'project' (owner/repo); "
+            "`wave-status init` refuses a plan without it"
+        )
+
     entries = list(_waves(plan))
     for order, phase, wave in entries:
         n_waves += 1

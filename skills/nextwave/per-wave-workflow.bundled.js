@@ -101,10 +101,15 @@ function toBlob(state) {
 // genuinely did land on the integration base; the PLATFORM close moves to the campaign's release
 // node (campaign-loop.js releaseMergePrompt step 2), which runs after the one trunk merge.
 //
-// `inCampaign` selects between the two. A standalone /nextwave wave promotes straight to the
-// protected branch, so for it merge and release coincide and the platform close still belongs here
-// — there is no later node to do it, and omitting it would silently stop closing issues.
-function persistIterationPrompt({ waveId, targetRepo, kahunaBranch, newlyMerged, blob, path, inCampaign = false, integrationBase }) {
+// `inCampaign` selects between the two. A standalone /nextwave wave in `auto` mode promotes straight
+// to the protected branch, so for it merge and release coincide and the platform close still belongs
+// here — there is no later node to do it, and omitting it would silently stop closing issues.
+//
+// `deferPlatformClose` (#1497) is the third shape: a standalone wave in `interactive` mode. The engine
+// returns `promoted: false` and a person routes the promotion, which may be rejected, so the flight's
+// merge into the kahuna branch is NOT the delivery either. It defaults to `inCampaign`, so every
+// existing caller keeps its behavior; the workflow passes true for interactive mode.
+function persistIterationPrompt({ waveId, targetRepo, kahunaBranch, newlyMerged, blob, path, inCampaign = false, deferPlatformClose = inCampaign, integrationBase }) {
   const closeStep = inCampaign
     ? [
         `    c. Record the merge in DURABLE ENGINE STATE ONLY — do NOT close the issue on the platform:`,
@@ -118,7 +123,19 @@ function persistIterationPrompt({ waveId, targetRepo, kahunaBranch, newlyMerged,
         `         - Leave the issue in its in-review/In Test marker if the project has one; never set a`,
         `           terminal state by hand before the merge that earns it.`,
       ]
-    : [
+    : deferPlatformClose
+      ? [
+          `    c. Record the merge in DURABLE ENGINE STATE ONLY — do NOT close the issue on the platform:`,
+          `         - wave_close_issue(issue_number=<n>) — updates durable wave state (NO-OP if already`,
+          `           closed). This records that the flight LANDED on ${kahunaBranch}, which it did.`,
+          `         - Do NOT run 'gh issue close' / 'glab issue close'. This is an INTERACTIVE wave: the`,
+          `           promotion into the protected branch is routed by a person after the gate, and may be`,
+          `           rejected, so nothing has been delivered yet and a closed issue would claim it had`,
+          `           (#1497). The issue is closed after the promotion MR/PR merges, by whoever merges it.`,
+          `         - Leave the issue in its in-review/In Test marker if the project has one; never set a`,
+          `           terminal state by hand before the merge that earns it.`,
+        ]
+      : [
         `    c. Close the issue on BOTH surfaces (idempotent; runs for EVERY newly-merged issue,`,
         `       regardless of which merge path A/B/C landed it). This is a STANDALONE wave — it promotes`,
         `       straight to the protected branch, so its merge IS the delivery:`,
@@ -132,7 +149,7 @@ function persistIterationPrompt({ waveId, targetRepo, kahunaBranch, newlyMerged,
     `You are the wave-status PERSISTENCE node for wave ${waveId} of ${targetRepo}. You perform two`,
     `DURABLE, IDEMPOTENT side-effects, then return. Do NOT do any other work.`,
     ``,
-    `STEP 1 — per newly-merged issue (record MR${inCampaign ? '' : ' + close'}), idempotent:`,
+    `STEP 1 — per newly-merged issue (record MR${deferPlatformClose ? '' : ' + close'}), idempotent:`,
     `  Newly-merged issues this iteration: [${newlyMerged.join(', ') || 'none'}].`,
     `  For EACH, in order:`,
     `    a. Resolve the merge reference into ${kahunaBranch}: the PR/MR that merged the issue's`,
@@ -2279,7 +2296,9 @@ async function persistIteration(state) {
   await agent(
     // #1046/#1052: inCampaign moves the PLATFORM issue-close to the campaign's release node (the
     // work is not delivered until trunk is written); durable engine state is still recorded here.
-    persistIterationPrompt({ waveId: WAVE_ID, targetRepo: TARGET_REPO, kahunaBranch: KAHUNA_BRANCH, newlyMerged, blob, path, inCampaign: IN_CAMPAIGN, integrationBase: INTEGRATION_BASE }),
+    // #1497: an interactive standalone wave defers it too: a person routes the promotion, so the
+    // flight's merge into the kahuna branch is not the delivery.
+    persistIterationPrompt({ waveId: WAVE_ID, targetRepo: TARGET_REPO, kahunaBranch: KAHUNA_BRANCH, newlyMerged, blob, path, inCampaign: IN_CAMPAIGN, deferPlatformClose: IN_CAMPAIGN || MODE === 'interactive', integrationBase: INTEGRATION_BASE }),
     {
       label: `persist:${state.groupsRun}`,
       phase: 'Flight loop',
