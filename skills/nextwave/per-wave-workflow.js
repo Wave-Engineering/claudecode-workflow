@@ -59,6 +59,8 @@ import {
   openPromotionPrPrompt,
   OPEN_PR_RESULT,
   commutativitySignalPrompt,
+  commutativityVerdict,
+  COMMUTATIVITY_SIGNAL,
   ciSignalPrompt,
   CI_WAIT_DEFAULT_SEC,
   ciWaitBudget,
@@ -1196,9 +1198,9 @@ if (!halt && pending.size === 0) {
     const rawSignals = (await parallel([
       // 1. commutativity — kahuna composed-diff safety vs the integration base (single-target mode)
       () => agent(
-        commutativitySignalPrompt({ waveId: WAVE_ID, kahunaBranch: KAHUNA_BRANCH, integrationBase: INTEGRATION_BASE, targetRepoDir: TARGET_REPO_DIR }),
-        { label: 'gate:commutativity', phase: 'Trust gate', schema: SIG, agentType: 'general-purpose' },
-      ).catch((e) => conservativeFail('commutativity', e)),
+        commutativitySignalPrompt({ waveId: WAVE_ID, kahunaBranch: KAHUNA_BRANCH, integrationBase: INTEGRATION_BASE, targetRepoDir: TARGET_REPO_DIR, targetRepo: TARGET_REPO }),
+        { label: 'gate:commutativity', phase: 'Trust gate', schema: COMMUTATIVITY_SIGNAL, agentType: 'general-purpose' },
+      ).then(commutativityVerdict).catch((e) => conservativeFail('commutativity', e)),
       // 2. CI on the MR MERGE-RESULT pipeline of the draft PR opened above — NOT the merge-commit branch HEAD (sdlc #452, #5).
       //    The agent reports evidence; ciVerdict grades it against this PR in code (#1211).
       () => agent(

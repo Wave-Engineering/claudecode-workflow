@@ -244,6 +244,15 @@ placeholder stubs. The seam contracts (the interface each fill honors) live in
 - **#686** (FILLED) — rehydrate / idempotency (durable resume, worktree setup/cleanup)
 - **#687** (FILLED) — real gate signals via sdlc-server (commutativity / CI / review / trivy + promote)
 - **#688** (FILLED) — wave-status persistence (the durable resume substrate)
+- **#1525** — the gate's commutativity signal waives `ORACLE_REQUIRED` (the probe's verdict for a modified
+  Dockerfile, lockfile or CI yaml) **only** on a GitLab project whose merge train is on with
+  pipeline-must-succeed: the train re-runs the pipeline over the tree that lands and refuses a red one, which
+  is the check `ORACLE_REQUIRED` asks for. The signal agent reports the verdict, its warnings and the two
+  project facts as the forge printed them; `commutativityVerdict` decides in code. `WEAK`,
+  `PROBE_UNAVAILABLE`, a timeout posing as `ORACLE_REQUIRED`, a fact that is not exactly `true`, and any
+  GitHub project (no train fact) still HOLD. The waiver changes the gate only: a train's `pr_merge`
+  reports `enrolled` with `merged:false`, which the promote step's pinned-merge check does not count as
+  landed (it lands `landed-unproven`, for a person to verify) until a train promotion is made to wait for the merge.
 
 ## Must-preserve behaviors (§3.2)
 
