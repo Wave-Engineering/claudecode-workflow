@@ -113,7 +113,9 @@ export function persistIterationPrompt({ waveId, targetRepo, kahunaBranch, newly
           `         - Do NOT run 'gh issue close' / 'glab issue close'. This is an INTERACTIVE wave: the`,
           `           promotion into the protected branch is routed by a person after the gate, and may be`,
           `           rejected, so nothing has been delivered yet and a closed issue would claim it had`,
-          `           (#1497). The issue is closed after the promotion MR/PR merges, by whoever merges it.`,
+          `           (#1497). The issue is closed after the promotion MR/PR merges, by the person or agent who`,
+          `           lands it: a closing keyword ("Closes <owner>/<repo>#N") in the promotion MR/PR body, or`,
+          `           'gh issue close' / 'glab issue close' by qualified ref once it has merged.`,
           `         - Leave the issue in its in-review/In Test marker if the project has one; never set a`,
           `           terminal state by hand before the merge that earns it.`,
         ]
