@@ -195,13 +195,35 @@ export function commutativitySignalPrompt({ waveId, kahunaBranch, integrationBas
 // Idempotent: re-opening an already-open kahuna→base PR returns the existing one (wave_finalize
 // is idempotent on the branch pair). opened=false (with a reason) ONLY when the branch/artifacts are
 // missing — in which case the gate HOLDs (it cannot prove a wave it can't even PR). Never fabricates.
-export function openPromotionPrPrompt({ waveId, kahunaBranch, integrationBase, targetRepo, targetRepoDir, planId }) {
+//
+// #1502: `planRepoDir` is the clone that holds the wave plan, when it is NOT the wave's own clone (a
+// cross-repo feature, or a plan repo that owns no wave). wave_finalize has one `root` for both the git
+// branch check (the code clone) and the plan-state read, and reads `<root>/.claude/status/`, so a wave
+// outside the plan repo got `no_artifacts` and the gate HELD. The seed step makes the plan state present
+// in the code clone first. Absent, or equal to targetRepoDir, the prompt is byte-identical to before.
+const sameDir = (a, b) => String(a).replace(/\/+$/, '') === String(b).replace(/\/+$/, '')
+export function openPromotionPrPrompt({ waveId, kahunaBranch, integrationBase, targetRepo, targetRepoDir, planId, planRepoDir }) {
+  const seed = planRepoDir && !sameDir(planRepoDir, targetRepoDir)
+    ? [
+        `0. SEED THE PLAN STATE (#1502). This wave runs in ${targetRepoDir}, but the wave plan lives in the plan`,
+        `   repo ${planRepoDir}. wave_finalize builds the MR body from <root>/.claude/status/, so without this it`,
+        `   returns no_artifacts. Run these in order and STOP at the first failure:`,
+        `   a. mkdir -p ${targetRepoDir}/.claude/status`,
+        `   b. keep plan state out of the code repo: EX="$(git -C ${targetRepoDir} rev-parse --absolute-git-dir)/info/exclude";`,
+        `      mkdir -p "$(dirname "$EX")"; then for each of '.claude/status/' and '.sdlc/waves/' append the line to "$EX"`,
+        `      unless an identical line is already there (grep -qxF '<line>' "$EX" || printf '%s\\n' '<line>' >> "$EX").`,
+        `   c. cp -f ${planRepoDir}/.claude/status/phases-waves.json ${planRepoDir}/.claude/status/state.json ${targetRepoDir}/.claude/status/`,
+        `   Only ever read from ${planRepoDir}; never write into it. If a source file is missing or any command fails,`,
+        `   return opened=false with the failing command and its error in notes (the gate will HOLD — do NOT fabricate a PR).`,
+      ]
+    : []
   return [
     `You are the wave GATE PR-OPEN node for wave ${waveId} of ${targetRepo}. Open (idempotently) the`,
     `${kahunaBranch}→${integrationBase} promotion PR/MR as a DRAFT, then return its number. This runs`,
     `BEFORE the trust signals so the CI signal has a real merge-result pipeline to wait on [#5].`,
     `Do NOT merge anything, do NOT mark the PR ready, do NOT run the gate — just open-or-find the draft PR.`,
     ``,
+    ...seed,
     `1. Open (or return the existing — idempotent) ${kahunaBranch}→${integrationBase} PR via sdlc-server`,
     `   wave_finalize(plan_id=${planId ?? '<the wave plan id>'}, kahuna_branch="${kahunaBranch}",`,
     `   target_branch="${integrationBase}", root="${targetRepoDir}"). The root is LOAD-BEARING (#699 finding`,

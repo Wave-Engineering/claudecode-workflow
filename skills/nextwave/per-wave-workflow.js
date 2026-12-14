@@ -182,6 +182,9 @@ const MODE = params.mode ?? 'auto' // 'auto' (gate verdict drives promotion) | '
 // 'fan' → parallel group as-is; 'serialize'/'serialize-preferred'/absent → single-file. Absent → 'serialize'.
 const DISPATCH = normalizeDispatch(params.dispatch)
 const PLAN_ID = params.planId ?? null // wave plan id — wave_finalize needs it to assemble the kahuna→protected MR body (#687 promote)
+// #1502: the clone that holds the wave plan, when it is not this wave's clone (cross-repo feature, or a plan
+// repo that owns no wave). The PR-open node seeds the plan state from it into TARGET_REPO_DIR. Absent: no seed.
+const PLAN_REPO_DIR = params.planRepoDir ?? null
 // FlightDeck activity id (#1026): key telemetry on the CAMPAIGN (planId), not the
 // wave — a per-WAVE_ID activity spawned a separate card per wave. Falls back to
 // WAVE_ID only for a bare/test run with no planId. `--wave` still tags the wave.
@@ -1100,7 +1103,7 @@ if (!halt && pending.size === 0) {
   // the gate has weighed all four signals. If the PR can't be opened (kahuna branch/artifacts
   // missing), the gate HOLDs — we cannot prove a wave we cannot even PR (conservative, §3.4).
   const prOpen = await teeAgent(
-    openPromotionPrPrompt({ waveId: WAVE_ID, kahunaBranch: KAHUNA_BRANCH, integrationBase: INTEGRATION_BASE, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR, planId: PLAN_ID }),
+    openPromotionPrPrompt({ waveId: WAVE_ID, kahunaBranch: KAHUNA_BRANCH, integrationBase: INTEGRATION_BASE, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR, planId: PLAN_ID, planRepoDir: PLAN_REPO_DIR }),
     { label: 'gate:open-pr', phase: 'Trust gate', schema: OPEN_PR_RESULT, agentType: 'general-purpose' },
   ).catch((e) => {
     log(`[#5] open promotion PR soft-fail → gate HOLDs (no PR to verify): ${e?.message || e}`)
