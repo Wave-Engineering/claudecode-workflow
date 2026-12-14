@@ -2027,7 +2027,8 @@ function trivySignalPrompt({ waveId, kahunaBranch, integrationBase, targetRepoDi
 // headSha and pinned on pr_merge (expected_head_sha), so a push between grading and merging is refused
 // rather than landed unseen. With no graded head there is nothing to pin, and the prompt is a STOP, the
 // same fail-closed floor as the campaign's releaseMergePrompt.
-function promotePrompt({ waveId, kahunaBranch, integrationBase, targetRepo, prNumber, headSha, preserveKahuna = false }) {
+function promotePrompt({ waveId, kahunaBranch, integrationBase, targetRepo, prNumber, headSha, preserveKahuna = false, ciWaitSec }) {
+  const waitSec = ciWaitBudget(ciWaitSec)
   const prRef = prNumber != null ? `PR #${prNumber}` : `the open ${kahunaBranch}→${integrationBase} PR`
   if (!isMergeSha(headSha)) {
     return [
@@ -2076,11 +2077,20 @@ function promotePrompt({ waveId, kahunaBranch, integrationBase, targetRepo, prNu
     `   checks the echo itself. Then CONFIRM it actually landed on ${integrationBase} before reporting`,
     `   promoted: poll until the PR reads state=MERGED with a merge commit (pr_merge_wait with repo=${targetRepo}, or`,
     `   gh -R ${targetRepo} pr view <number> --json state,mergeCommit). Never treat a pending merge as done.`,
+    `   A MERGE TRAIN OR QUEUE (#1529): pr_merge may return enrolled:true with merged:false, because the platform`,
+    `   merges the ${prRef} itself once its pipeline passes. That is not a failure and not yet a merge: call`,
+    `   pr_merge_wait with repo=${targetRepo}, number=<the PR number>, timeout_sec=${waitSec}, and let it run to MERGED or to its terminal`,
+    `   answer (a red pipeline, or the train dropped the MR). Never wait longer than ${waitSec}s, never re-run or re-enroll`,
+    `   the merge, and never merge any other way. Once the PR reads MERGED, read it again and note the PR/MR's head`,
+    `   SHA as it stands AFTER the merge (gh -R ${targetRepo} pr view <number> --json headRefOid, or GitLab's MR sha), as`,
+    `   final_head_sha, and the state you read, as final_state. If it never reaches MERGED, return promoted=false`,
+    `   with the reason in notes. Copy enrolled from pr_merge's answer exactly as returned.`,
     ...step4,
     ``,
     `Return: promoted (true ONLY if the merge actually landed on ${integrationBase}), mr_ref (the PR`,
     `URL/number), merged (pr_merge's merged, as returned), pinned_head_sha (pr_merge's, as returned),`,
-    `merge_commit_sha (the merge commit),`,
+    `merge_commit_sha (the merge commit), enrolled (pr_merge's enrolled, as returned; leave it out if it had none),`,
+    `final_state and final_head_sha (the two reads above, when you waited on an enrolled merge; leave them out otherwise),`,
     `notes (1-2 sentences; include any error — and on error, promoted=false).`,
   ].join('\n')
 }
@@ -2091,10 +2101,27 @@ function promotePrompt({ waveId, kahunaBranch, integrationBase, targetRepo, prNu
 // pinned_head_sha, and only when the head it re-reads after the call is that SHA. No echo means no
 // pin, and a different one is not the graded head, so both are refused. The echo alone is not a
 // merge either: v5.2.0 still echoes on a queue enrollment (merged:false), so `merged` must be true.
-function pinnedMergeVerdict(report, gradedHead) {
+//
+// #1529, the PROMOTION's one exception (`{ allowTrain: true }`, passed only by the promote step): a merge
+// train or queue returns enrolled:true, merged:false, and merges the MR itself once its pipeline passes. That
+// counts as landed only when ALL of these hold: pr_merge's `enrolled` is exactly true; the pin it echoed is the
+// graded head (the enrollment was pinned to it); the promote node waited and read the MR as MERGED
+// (`final_state`), with a well-formed merge commit; and the MR's head read AFTER the merge (`final_head_sha`)
+// is the graded head. A head that moves after enrollment drops the MR from a train, so a MERGED MR whose head
+// is the graded head landed that head. Each missing or different piece keeps the refusal and names itself.
+function pinnedMergeVerdict(report, gradedHead, { allowTrain = false } = {}) {
   const g8 = isMergeSha(gradedHead) ? gradedHead.slice(0, 8) : 'missing'
   if (!isMergeSha(gradedHead)) return { landed: false, reason: 'no graded head to pin the merge to' }
-  if (report?.merged !== true) return { landed: false, reason: `pr_merge did not report merged:true (enrolled or pending is not a merge; graded head ${g8})` }
+  if (report?.merged !== true) {
+    const refused = (why) => ({ landed: false, reason: `pr_merge did not report merged:true (enrolled or pending is not a merge; graded head ${g8})${why ? `; ${why}` : ''}` })
+    if (!allowTrain || report?.enrolled !== true) return refused('')
+    const p = report?.pinned_head_sha
+    if (typeof p !== 'string' || p !== gradedHead) return refused(`a train promotion needs the enrollment pinned to the graded head, and the echo was ${typeof p === 'string' && p ? p.slice(0, 8) : 'missing'}`)
+    if (report?.final_state !== 'MERGED') return refused(`the promotion waited and read the state as ${typeof report?.final_state === 'string' && report.final_state ? report.final_state : 'nothing'}, not MERGED`)
+    if (!isMergeSha(report?.merge_commit_sha)) return refused('no well-formed merge_commit_sha was reported for the train merge')
+    if (report?.final_head_sha !== gradedHead) return refused(`the head read after the merge was ${isMergeSha(report?.final_head_sha) ? report.final_head_sha.slice(0, 8) : 'missing'}, not the graded head`)
+    return { landed: true, reason: `merge landed through a merge train or queue: enrolled with the pin on the graded head ${g8}, read MERGED, head still ${g8}` }
+  }
   const p = report?.pinned_head_sha
   if (typeof p !== 'string' || !p) {
     return { landed: false, reason: `pr_merge returned no pinned_head_sha: sdlc v5.1.x pins but does not echo, and anything before v5.1.0 drops the pin, so no echo means no pin (graded head ${g8}); the host needs sdlc v5.2.0` }
@@ -2146,6 +2173,9 @@ const PROMOTE_RESULT = {
     pinned_head_sha: { type: 'string' }, // pr_merge's echo of the pin (sdlc >= v5.2.0); absent = no pin
     merged: { type: 'boolean' }, // pr_merge's merged, as returned (an echo on an enrollment is not a merge)
     merge_commit_sha: { type: 'string' },
+    enrolled: { type: 'boolean' }, // #1529: pr_merge's enrolled, as returned (a merge train / queue took the merge)
+    final_state: { type: 'string' }, // #1529: the PR/MR state read after waiting on an enrolled merge
+    final_head_sha: { type: 'string' }, // #1529: the PR/MR head read AFTER it read MERGED
     notes: { type: 'string' },
   },
 }
@@ -3519,7 +3549,7 @@ if (gate.verdict === 'PASS') {
     // safe); the kahuna branch is deleted. It never opens a second PR. The script can't call MCP/CLI
     // directly (§3.3) — the promote agent does it.
     const promo = await teeAgent(
-      promotePrompt({ waveId: WAVE_ID, kahunaBranch: KAHUNA_BRANCH, integrationBase: INTEGRATION_BASE, targetRepo: TARGET_REPO, prNumber: promotionPrNumber, headSha: gate.gradedHead, preserveKahuna: PRESERVE_KAHUNA }),
+      promotePrompt({ waveId: WAVE_ID, kahunaBranch: KAHUNA_BRANCH, integrationBase: INTEGRATION_BASE, targetRepo: TARGET_REPO, prNumber: promotionPrNumber, headSha: gate.gradedHead, preserveKahuna: PRESERVE_KAHUNA, ciWaitSec: CI_WAIT_SEC }),
       { label: 'promote', phase: 'Promote', schema: PROMOTE_RESULT, agentType: 'general-purpose' },
     ).catch((e) => {
       // A promotion error must NOT be reported as a successful promote (conservative): record HELD,
@@ -3531,7 +3561,7 @@ if (gate.verdict === 'PASS') {
     // #1356 review: promoted counts only when pr_merge itself returned merged:true and echoed the pin
     // as the graded head. The node's `promoted` (its poll of the base) is required too, but it is not
     // pr_merge's merged: the echo is proof only paired with pr_merge's own merged:true.
-    const pin = pinnedMergeVerdict(promo, gate.gradedHead)
+    const pin = pinnedMergeVerdict(promo, gate.gradedHead, { allowTrain: true }) // #1529: a train promotion that waited and read MERGED at the graded head
     const promoted = !!(promo && promo.promoted) && pin.landed
     // A merge that LANDED with no proven pin is not "did not land": the code is on the base and the
     // kahuna is likely gone. The durable disposition stays `held` (a closed, persisted vocabulary), and

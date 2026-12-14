@@ -1352,7 +1352,7 @@ if (gate.verdict === 'PASS') {
     // safe); the kahuna branch is deleted. It never opens a second PR. The script can't call MCP/CLI
     // directly (§3.3) — the promote agent does it.
     const promo = await teeAgent(
-      promotePrompt({ waveId: WAVE_ID, kahunaBranch: KAHUNA_BRANCH, integrationBase: INTEGRATION_BASE, targetRepo: TARGET_REPO, prNumber: promotionPrNumber, headSha: gate.gradedHead, preserveKahuna: PRESERVE_KAHUNA }),
+      promotePrompt({ waveId: WAVE_ID, kahunaBranch: KAHUNA_BRANCH, integrationBase: INTEGRATION_BASE, targetRepo: TARGET_REPO, prNumber: promotionPrNumber, headSha: gate.gradedHead, preserveKahuna: PRESERVE_KAHUNA, ciWaitSec: CI_WAIT_SEC }),
       { label: 'promote', phase: 'Promote', schema: PROMOTE_RESULT, agentType: 'general-purpose' },
     ).catch((e) => {
       // A promotion error must NOT be reported as a successful promote (conservative): record HELD,
@@ -1364,7 +1364,7 @@ if (gate.verdict === 'PASS') {
     // #1356 review: promoted counts only when pr_merge itself returned merged:true and echoed the pin
     // as the graded head. The node's `promoted` (its poll of the base) is required too, but it is not
     // pr_merge's merged: the echo is proof only paired with pr_merge's own merged:true.
-    const pin = pinnedMergeVerdict(promo, gate.gradedHead)
+    const pin = pinnedMergeVerdict(promo, gate.gradedHead, { allowTrain: true }) // #1529: a train promotion that waited and read MERGED at the graded head
     const promoted = !!(promo && promo.promoted) && pin.landed
     // A merge that LANDED with no proven pin is not "did not land": the code is on the base and the
     // kahuna is likely gone. The durable disposition stays `held` (a closed, persisted vocabulary), and
