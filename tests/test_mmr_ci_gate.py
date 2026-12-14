@@ -210,7 +210,7 @@ class TestMmrRegradesTheAc:
         assert "BJ himself typed this merge call in this session" in flat
         assert "the checklist or STOP he answered showed those same waiver lines" in flat
         assert "print every `[waived]` and `[override]` line from the gate's output verbatim on the STOP" in flat
-        assert "Any exception path (kahuna, autochain, a standing merge grant, a lead-agent grant) with a waiver line is a STOP for BJ." in flat
+        assert "Any exception path (kahuna, autochain, a standing merge grant, a lead-agent grant, a factory grant check) with a waiver line is a STOP for BJ." in flat
 
     @pytest.mark.parametrize(
         ("head", "expected"),
