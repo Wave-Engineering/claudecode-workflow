@@ -352,6 +352,10 @@ def check(plan: dict, workspace: dict[str, dict], verify_clones: bool, launch_ar
                     "kahunaBranch": f"kahuna/{plan_id}-{wid}",
                     "mode": "interactive",
                 }
+                if plan_repo:
+                    # The clone holding the plan state; the workflow seeds it into the target
+                    # clone before wave_finalize (#1502). A failed --plan-repo row fails above.
+                    args["planRepoDir"] = workspace[plan_repo]["clone_path"]
                 if "dispatch" in wave:
                     args["dispatch"] = wave["dispatch"]
                 lines.append(args)
@@ -388,7 +392,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--workspace", required=True, help="markdown table or JSON list: slug, clone path, forge, protected branch")
     parser.add_argument("--verify-clones", action="store_true", help="check each clone exists and its origin names the slug")
     parser.add_argument("--plan-repo", metavar="SLUG", help="the repo the dev agent's session starts in; its WORKSPACE row is verified too, even if no wave uses it")
-    parser.add_argument("--launch-args", action="store_true", help="after a pass, print one JSON launch-args object per wave")
+    parser.add_argument("--launch-args", action="store_true", help="after a pass, print one JSON launch-args object per wave (with --plan-repo, each also carries planRepoDir)")
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:

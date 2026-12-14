@@ -313,6 +313,33 @@ def test_launch_args_shape(tmp_path: Path) -> None:
     assert objs[1]["issues"] == [21]
 
 
+def test_launch_args_with_plan_repo_adds_plan_repo_dir(tmp_path: Path) -> None:
+    rows = WORKSPACE_ROWS + [PLAN_ROW]
+    out = run(tmp_path, _plan(), rows=rows, extra=("--launch-args", "--plan-repo", PLAN_REPO))
+    assert out.returncode == 0, out.stdout + out.stderr
+    objs = [json.loads(line) for line in out.stdout.splitlines() if line.startswith("{")]
+    assert [o["waveId"] for o in objs] == ["wave-1", "wave-2"]
+    # every wave carries the plan clone, whichever repo the wave itself targets
+    assert [o["planRepoDir"] for o in objs] == ["/work/parent", "/work/parent"]
+    assert objs[0]["targetRepoDir"] == "/work/provider"
+    assert objs[1]["targetRepoDir"] == "/work/consumer"
+
+
+def test_launch_args_without_plan_repo_has_no_plan_repo_dir(tmp_path: Path) -> None:
+    rows = WORKSPACE_ROWS + [PLAN_ROW]
+    out = run(tmp_path, _plan(), rows=rows, extra=("--launch-args",))
+    objs = [json.loads(line) for line in out.stdout.splitlines() if line.startswith("{")]
+    assert len(objs) == 2
+    assert all("planRepoDir" not in o for o in objs)
+
+
+def test_launch_args_plan_repo_with_no_row_prints_nothing(tmp_path: Path) -> None:
+    out = run(tmp_path, _plan(), extra=("--launch-args", "--plan-repo", PLAN_REPO))
+    assert out.returncode == 1
+    assert "FAIL plan-repo" in out.stdout
+    assert not any(line.startswith("{") for line in out.stdout.splitlines())
+
+
 def test_launch_args_without_plan_id(tmp_path: Path) -> None:
     plan = _plan()
     del plan["plan_id"]
