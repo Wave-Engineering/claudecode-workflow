@@ -168,6 +168,8 @@ def load_record(source: str) -> dict:
         def construct_mapping(self, node, deep=False):
             seen = set()
             for key_node, _value_node in node.value:
+                if key_node.tag == "tag:yaml.org,2002:merge":
+                    continue  # `<<: *anchor` is flattened by the base class; it is not a key to compare
                 try:
                     key = self.construct_object(key_node, deep=True)
                     hash(key)
@@ -191,6 +193,8 @@ def load_record(source: str) -> dict:
             raise InputError(f"the dispatch record is not valid YAML: {str(exc).splitlines()[0] if str(exc) else exc}") from exc
         except RecursionError as exc:
             raise InputError("the dispatch record is nested too deeply to read") from exc
+        except (ValueError, OverflowError) as exc:  # e.g. an impossible date such as 2026-13-45
+            raise InputError(f"the dispatch record has a value YAML cannot read: {exc}") from exc
 
     candidates = []
     first_error: InputError | None = None

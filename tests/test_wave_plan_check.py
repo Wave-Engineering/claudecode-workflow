@@ -671,6 +671,29 @@ def test_record_an_unrelated_broken_yaml_block_does_not_hide_the_dispatch_block(
     assert _objs(out)[0]["ciAuthoritative"] is True
 
 
+def test_record_an_unrelated_block_with_an_impossible_date_does_not_hide_the_dispatch_block(tmp_path: Path) -> None:
+    note = "```yaml\nwhen: 2026-13-45\n```\n\n" + _note(_record_yaml(w1_extra="      ci_authoritative: true\n"))
+    out = _run_record(tmp_path, note)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert _objs(out)[0]["ciAuthoritative"] is True
+
+
+def test_record_yaml_merge_keys_still_load(tmp_path: Path) -> None:
+    block = (
+        "dispatch:\n"
+        "  waves:\n"
+        "    wave-1: &w\n"
+        "      project: acme/provider\n"
+        "      ci_authoritative: true\n"
+        "    wave-2:\n"
+        "      <<: *w\n"
+        "      project: acme/consumer\n"
+    )
+    out = _run_record(tmp_path, _note(block))
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert [o.get("ciAuthoritative") for o in _objs(out)] == [True, True]
+
+
 def test_record_only_broken_yaml_blocks_exit_2(tmp_path: Path) -> None:
     _assert_clean_exit_2(_run_record(tmp_path, "```yaml\nthis: [is: not valid\n```\n"))
 
