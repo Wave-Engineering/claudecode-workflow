@@ -36,6 +36,11 @@
 #                                                  ran once and a run for <sha> appeared
 #               local NO-RUN <reason>              CI exists but cannot answer
 #
+#   On GitLab the order is: a merged-results pipeline bound to <sha>; else the newest
+#   merge-request pipeline listed for <sha> (ref refs/merge-requests/<iid>/head); else the
+#   newest other non-external pipeline for <sha>. A branch push pipeline never stands in for
+#   the MR's own (#1533).
+#
 #   <ref> and <rsha> are the run's own ref and sha, and Job B-ci waits with both. On
 #   GitLab an MR pipeline's ref is refs/merge-requests/<iid>/head, and `ci_wait_run`
 #   filters by ref AND sha, so waiting with the branch name would miss the very run
@@ -140,7 +145,12 @@ run_for_sha() {
 		out="$(glab api --hostname "$HOST" "projects/${SLUG//\//%2F}/pipelines?sha=${sha}&per_page=20")" || return 1
 		# Never an external pipeline: a bare status post (our own precheck pass) creates one
 		# for the head, and grading off it would wait on our own success (#1371 lead review).
-		jq -r '[.[] | select(.source != "external")][0] // empty | "\(.id)|\(.ref // "")|\(.sha // "")"' <<<"$out" 2>/dev/null || return 1
+		# #1533: of the rest, a merge-request pipeline (ref refs/merge-requests/<iid>/head) wins over a
+		# branch push pipeline, newest first within each: a project with both lists them under the same
+		# sha, and the push pipeline (the light jobs) must not stand in for the MR's own.
+		jq -r '[.[] | select(.source != "external")] as $a
+			| ([$a[] | select((.ref // "") | startswith("refs/merge-requests/"))] | max_by(.id)) // ($a | max_by(.id))
+			| select(. != null) | "\(.id)|\(.ref // "")|\(.sha // "")"' <<<"$out" 2>/dev/null || return 1
 	fi
 }
 
@@ -206,14 +216,9 @@ cmd_resolve() {
 		return 0
 	fi
 
-	if ! found="$(run_for_sha "$sha")"; then
-		local_line "NO-RUN cannot read CI runs for ${sha:0:7}"
-		return 0
-	fi
-	if [[ -n "$found" ]]; then
-		echo "ci $(run_line "$found" "$branch" "$sha")"
-		return 0
-	fi
+	# #1533, GitLab: the merge request's own pipeline comes first. A merged-results pipeline bound to the
+	# head, then (inside run_for_sha) a detached MR pipeline for the head, and only then any other
+	# pipeline for the head. A branch push pipeline (the light jobs) never stands in for the MR's.
 	if [[ "$(platform)" == gitlab ]]; then
 		if ! found="$(merge_result_for_head "$branch" "$sha")"; then
 			local_line "NO-RUN cannot read MR pipelines for ${sha:0:7}"
@@ -223,6 +228,14 @@ cmd_resolve() {
 			echo "ci $(run_line "$found" "$branch" "$sha")"
 			return 0
 		fi
+	fi
+	if ! found="$(run_for_sha "$sha")"; then
+		local_line "NO-RUN cannot read CI runs for ${sha:0:7}"
+		return 0
+	fi
+	if [[ -n "$found" ]]; then
+		echo "ci $(run_line "$found" "$branch" "$sha")"
+		return 0
 	fi
 
 	trigger="$(first_code_span "$(project_field "$ROOT" "CI on demand")")"
