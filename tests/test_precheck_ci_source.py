@@ -275,17 +275,25 @@ def test_gitlab_detached_mr_pipeline_beats_a_newer_branch_push_pipeline(tmp_path
 def test_gitlab_newest_mr_pipeline_wins_among_detached_ones(tmp_path: Path) -> None:
     repo = _repo(tmp_path, "gitlab")
     runs = (
-        '[{"id":812,"sha":"%s","ref":"refs/merge-requests/3/head"},{"id":830,"sha":"%s","ref":"%s"},'
-        '{"id":811,"sha":"%s","ref":"refs/merge-requests/3/head"}]'
-    ) % (SHA, SHA, BRANCH, SHA)
+        '[{"id":811,"sha":"%s","ref":"refs/merge-requests/3/head"},{"id":830,"sha":"%s","ref":"%s"},'
+        '{"id":812,"sha":"%s","ref":"refs/merge-requests/3/head"},{"id":805,"sha":"%s","ref":"refs/merge-requests/3/head"}]'
+    ) % (SHA, SHA, BRANCH, SHA, SHA)
     assert _resolve(repo, _state(tmp_path, **{"runs.json": runs})) == f"ci run=812 ref=refs/merge-requests/3/head sha={SHA}"
 
 
 def test_gitlab_push_pipeline_alone_is_still_the_source(tmp_path: Path) -> None:
     """No MR pipeline for the head: today's answer, the newest non-external pipeline."""
     repo = _repo(tmp_path, "gitlab")
-    runs = '[{"id":840,"sha":"%s","ref":"%s","source":"push"},{"id":835,"sha":"%s","ref":"%s","source":"push"}]' % (SHA, BRANCH, SHA, BRANCH)
+    runs = '[{"id":835,"sha":"%s","ref":"%s","source":"push"},{"id":840,"sha":"%s","ref":"%s","source":"push"},{"id":838,"sha":"%s","ref":"%s","source":"push"}]' % (SHA, BRANCH, SHA, BRANCH, SHA, BRANCH)
     assert _resolve(repo, _state(tmp_path, **{"runs.json": runs})) == f"ci run=840 ref={BRANCH} sha={SHA}"
+
+
+def test_gitlab_mr_read_failure_wins_over_a_push_pipeline_that_exists(tmp_path: Path) -> None:
+    """#1533: the MR lookup runs first, so when it cannot be read the answer is the loud local fallback,
+    even though a push pipeline for the head is listed (the by-sha read is never reached)."""
+    repo = _repo(tmp_path, "gitlab")
+    state = _merged_results_state(tmp_path, **{"runs.json": GL_RUN, "mr_api_fail": ""})
+    assert _resolve(repo, state) == "local NO-RUN cannot read MR pipelines for 0123456"
 
 
 def test_gitlab_external_mr_ref_pipeline_is_never_taken_over_a_real_one(tmp_path: Path) -> None:

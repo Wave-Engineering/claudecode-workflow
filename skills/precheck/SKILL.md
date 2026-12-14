@@ -135,7 +135,7 @@ Run it with a Bash `timeout` of 300000. It budgets itself 90 s of wall clock (`P
 - `local no-ci` → run **Job B-local**. Checklist: `Validation (local lanes — no CI)`.
 - `local NO-RUN <reason>` → run **Job B-local**. Checklist: `Validation (local lanes — CI NO-RUN: <reason>)`.
 
-On GitLab, `resolve` prefers the merge request's own pipeline: a merged-results pipeline bound to the head, else the newest MR pipeline for the head, else any other pipeline for the head (#1533). A branch push pipeline, which often runs only the light jobs, never stands in for the MR's.
+On GitLab, `resolve` prefers the merge request's own pipeline: a merged-results pipeline bound to the head, else the newest MR pipeline for the head, else any other pipeline for the head (#1533). A branch push pipeline, which often runs only the light jobs, never stands in for the MR's. This assumes the MR's pipeline is the one that gates the merge, which is the usual setup. If the MR lookup cannot be read, `resolve` says so and the lanes run locally, even when a push pipeline for the head exists.
 
 A `; shared host: …` suffix on a `local` line goes on the checklist as written. Book the host before running the lanes.
 
