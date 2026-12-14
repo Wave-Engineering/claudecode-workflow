@@ -305,7 +305,11 @@ stalling on (#78/#79/#90), now expressed as bounded control flow.
 - EXECUTION primitive — NO design decisions. Workers are SPEC EXECUTORS.
 - **Reconcile does not fix a flight's own defect (#1213).** It sends the flight back in
   `needs_rework` with the exact fix, and the rework flight is dispatched with that reason and the
-  head that was rejected (persisted as `reworkContext`, so a resumed run carries it too). Cross-flight
+  head that was rejected (persisted as `reworkContext`, so a resumed run carries it too). A rework
+  reuses its old flight branch, which an earlier squash-merged pass leaves stale against the kahuna, so
+  the worktree setup first merges `origin/<kahuna>` into that branch (a merge: never a rebase, reset or
+  force-push, #1521); a merge that conflicts is aborted and the conflicted files are named to the rework
+  worker, which resolves them as part of the rework. Cross-flight
   conflicts are still resolved in reconcile (`conflicts_resolved`). Code reconcile changes on one
   flight's behalf anyway is listed in `reconcile_applied_fix`, copied into `concerns`, and returned
   as `reconcileAppliedFixes` — never silent.

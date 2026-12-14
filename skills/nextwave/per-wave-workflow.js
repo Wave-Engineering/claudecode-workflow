@@ -346,6 +346,8 @@ const WORKTREES = {
   required: ['worktrees'],
   properties: {
     worktrees: { type: 'object', additionalProperties: { type: 'string' } }, // { "<issue>": "<absPath>" }
+    conflicts: { type: 'object', additionalProperties: { type: 'array', items: { type: 'string' } } }, // #1521: { "<issue>": [files] } a rework's kahuna merge hit
+    heads: { type: 'object', additionalProperties: { type: 'string' } }, // #1521: { "<issue>": "<sha>" } a rework branch's HEAD after the merge
     notes: { type: 'string' },
   },
 }
@@ -609,14 +611,26 @@ async function persistTerminal(disposition, detail) {
 // Defensive: if the agent omits a path, fall back to the canonical wtPathFor() so the loop
 // always hands every worker a path (the dirs are durable + idempotent regardless).
 async function setupWorktrees(group) {
+  const reworkIssues = group.filter((n) => reworkCtx[Number(n)] !== undefined) // #1521: their branch is merged up to the kahuna first
   const res = await agent(
-    setupWorktreesPrompt({ waveId: WAVE_ID, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR, kahunaBranch: KAHUNA_BRANCH, group }),
+    setupWorktreesPrompt({ waveId: WAVE_ID, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR, kahunaBranch: KAHUNA_BRANCH, group, reworkIssues }),
     { label: `worktrees:${group.join(',')}`, phase: 'Flight loop', schema: WORKTREES, agentType: 'general-purpose' },
   ).catch((e) => {
     log(`[#686] setupWorktrees soft-fail (using canonical paths): ${e?.message || e}`)
     return null
   })
   const got = (res && res.worktrees) || {}
+  // #1521: the files a rework's kahuna merge conflicted in (the merge was aborted); the worker is told them.
+  for (const n of reworkIssues) {
+    const files = res?.conflicts?.[String(n)] ?? res?.conflicts?.[n]
+    if (Array.isArray(files) && files.length) reworkConflicts[Number(n)] = files.map(String)
+    else delete reworkConflicts[Number(n)]
+    // The merge moves the branch head. A worker that applies no fix returns THAT head, not the one reconcile
+    // rejected, so isNoopRework needs it too (else a do-nothing rework would look like progress).
+    const head = res?.heads?.[String(n)] ?? res?.heads?.[n]
+    if (typeof head === 'string' && SHA_RE.test(head)) reworkBaseHead[Number(n)] = head
+    else delete reworkBaseHead[Number(n)]
+  }
   const map = {}
   for (const n of group) map[n] = got[String(n)] || got[n] || wtPathFor(TARGET_REPO_DIR, WAVE_ID, n) // canonical fallback
   log(`[#686] worktrees ready — group [${group.join(', ')}] → ${WT_ROOT}/issue-<n>`)
@@ -705,6 +719,14 @@ function workerPrompt(n, worktree, rework = null) {
         `resumed run), verify it and return status="implemented" with that HEAD — do not redo it. If you cannot or will`,
         `not apply the fix, return status="rework_not_applied" and say why in not_applied_reason. Returning the`,
         `rejected head unchanged halts the wave.`,
+        ...(Array.isArray(rework.conflicts) && rework.conflicts.length
+          ? [
+              `The kahuna ${KAHUNA_BRANCH} has moved on since your branch was cut (an earlier pass was squash-merged into it), and`,
+              `merging origin/${KAHUNA_BRANCH} into your branch CONFLICTS in: ${rework.conflicts.join(', ')}. That merge was aborted, so`,
+              `your branch is as it was. As part of this rework run git merge --no-edit origin/${KAHUNA_BRANCH} in your worktree and`,
+              `resolve those conflicts, keeping both sides' intent. NEVER rebase, reset or force-push (the flight CI node pushes).`,
+            ]
+          : []),
         ``,
         `SPEC EXECUTOR rules (the fix must still satisfy the issue's spec):`,
       ]
@@ -941,6 +963,8 @@ const reworkCount = Object.fromEntries(Object.entries(seed.reworkCount || {}).ma
 let lastRework = []
 // #1213: per issue, why reconcile last sent it back and the head it rejected. The rework flight is
 // dispatched with it, and it is persisted, because lastRework (the planner's view) lives only in memory.
+const reworkConflicts = {} // #1521: issue → files its kahuna merge conflicted in (set by setupWorktrees, read by workerPrompt)
+const reworkBaseHead = {} // #1521: issue → the rework branch's head AFTER the kahuna merge (a worker that changes nothing returns it)
 const reworkCtx = Object.fromEntries(Object.entries(seed.reworkContext || {}).map(([k, v]) => [Number(k), v]))
 const flightHead = {} // issue → the head its latest flight returned (SHA-shaped values only)
 const sameHead = (a, b) => {
@@ -953,13 +977,14 @@ const sameHead = (a, b) => {
 const isNoopRework = (w) => {
   const ctx = reworkCtx[Number(w.issue)]
   if (!ctx) return false
-  return w.status === 'already-present' || w.status === 'rework_not_applied' || sameHead(w.head_sha, ctx.head)
+  return w.status === 'already-present' || w.status === 'rework_not_applied' || sameHead(w.head_sha, ctx.head) || sameHead(w.head_sha, reworkBaseHead[Number(w.issue)])
 }
 const noopWhy = (w) => {
   if (w.status === 'rework_not_applied') return w.not_applied_reason || 'rework_not_applied, no reason given'
   const ctx = reworkCtx[Number(w.issue)]
   // "unchanged" only when it is: an already-present at a NEW head did commit something, and says so.
   if (sameHead(w.head_sha, ctx?.head)) return `${w.status === 'implemented' ? '' : `${w.status}, `}head ${ctx.head.slice(0, 7)} unchanged`
+  if (sameHead(w.head_sha, reworkBaseHead[Number(w.issue)])) return `${w.status === 'implemented' ? '' : `${w.status}, `}head ${w.head_sha.slice(0, 7)} is the rework branch after the kahuna merge: no fix on top of it`
   return SHA_RE.test(w.head_sha || '') ? `${w.status} at head ${w.head_sha.slice(0, 7)}` : `${w.status} with no new head`
 }
 // #1204: idleRounds counts consecutive no-progress rounds WITHIN ONE RUN. It is persisted for
@@ -1017,7 +1042,7 @@ while (true) {
 
   // ── RUN group issues in PARALLEL (isolated workers; intra-flight fixes inside) ──
   const built = (await parallel(group.map((n) => () =>
-    agent(workerPrompt(n, wtMap[n], reworkCtx[n] ?? null), {
+    agent(workerPrompt(n, wtMap[n], reworkCtx[n] ? { ...reworkCtx[n], conflicts: reworkConflicts[Number(n)] ?? [] } : null), {
       label: `flight:#${n}`,
       phase: 'Flight loop',
       schema: WORK,
