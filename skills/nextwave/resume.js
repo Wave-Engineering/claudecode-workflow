@@ -251,8 +251,13 @@ export function rehydratePrompt({ waveId, allIssues, targetRepo, targetRepoDir }
 // setupWorktrees: idempotent create of one worktree PER issue in the group, as a single awaited
 // step before parallel() (race-safety is structural, §4.2). Reuse an existing branch on resume
 // (never -b). First sweep PRIOR wave-ids' dirs + prune (crash recovery, §4.3). Returns issue→path.
-export function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch, group }) {
+// #1521: `reworkIssues` are the group's issues being re-dispatched after reconcile rejected an earlier pass. Their
+// reused branch is stale against the kahuna (an earlier pass may have been squash-merged into it, which leaves
+// the flight's commits out of the kahuna's history), so a PR from it conflicts. Those issues get their branch
+// brought up to the kahuna's tip by a MERGE (never a rebase, reset or force-push). Empty: the prompt is unchanged.
+export function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch, group, reworkIssues = [] }) {
   const root = wtRoot(targetRepoDir, waveId)
+  const rework = group.filter((n) => reworkIssues.map(Number).includes(Number(n)))
   const pairs = group.map((n) => ({
     issue: n,
     path: wtPathFor(targetRepoDir, waveId, n),
@@ -277,11 +282,32 @@ export function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahuna
         `      Else (fresh) → git -C ${targetRepoDir} worktree add ${p.path} -b ${p.branch} origin/${kahunaBranch}.`,
     ),
     ``,
+    ...(rework.length
+      ? [
+          `STEP 2 — REWORK branches (#1521). Issues [${rework.join(', ')}] are being re-dispatched after reconcile rejected an earlier`,
+          `  pass. Their branch is stale against ${kahunaBranch}: an earlier pass was squash-merged into it, and a squash leaves the`,
+          `  flight's commits out of the kahuna's history, so a PR from the old branch would CONFLICT. For EACH of those issues,`,
+          `  bring its branch up to the kahuna's current tip WITHOUT rewriting history:`,
+          ...pairs
+            .filter((p) => rework.map(Number).includes(Number(p.issue)))
+            .flatMap((p) => [
+              `  • issue #${p.issue}:`,
+              `      git -C ${p.path} fetch -q origin ${kahunaBranch}`,
+              `      git -C ${p.path} merge --no-edit origin/${kahunaBranch}`,
+            ]),
+          `  If a merge reports conflicts: first list the conflicted files (git -C <path> diff --name-only --diff-filter=U), then`,
+          `  git -C <path> merge --abort so the branch is left exactly as it was, and report those files under "conflicts" for that`,
+          `  issue. NEVER rebase, reset or force-push, and never push anything. A clean merge (or "Already up to date") needs no`,
+          `  more. Do not resolve a conflict yourself: the rework worker is told which files conflicted and resolves them.`,
+          ``,
+        ]
+      : []),
     `Worktree root for this wave: ${root} (durable, gitignored — NOT /tmp). The dir + branch share the`,
     `wave-${safeWaveId(waveId)}/ stem so a later glob cleans both.`,
     ``,
     `Return: a "worktrees" object mapping each issue number (as a string key) to its ABSOLUTE worktree path,`,
     `e.g. ${JSON.stringify(Object.fromEntries(pairs.map((p) => [String(p.issue), p.path])))}.`,
+    ...(rework.length ? [`Also "conflicts": an object mapping the string issue number to its conflicted file list, ONLY for issues whose merge conflicted (omit it or leave it {} when none did).`] : []),
   ].join('\n')
 }
 

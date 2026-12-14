@@ -11,6 +11,7 @@
 
 import assert from 'node:assert/strict'
 import { runPerWave, HARNESS_DEFAULT, DEFAULT_ARGS } from './per_wave_harness.mjs'
+import { setupWorktreesPrompt } from '../../skills/nextwave/resume.js'
 
 let failures = 0
 async function check(name, fn) {
@@ -247,6 +248,58 @@ await check('a rework dispatch carries the reason and the rejected head; the fir
   assert.ok(second.includes(H1), 'the rework flight is told the rejected head')
   assert.ok(!second.includes('IDEMPOTENT RESUME'), 'the rework flight is not offered the already-present shortcut')
   assert.ok(second.includes('rework_not_applied'), 'the rework flight is offered rework_not_applied')
+})
+
+// ── #1521: a rework branch is merged up to the kahuna first (an earlier pass was squash-merged into it) ──
+const wtPrompts = (calls) => calls.filter((c) => c.label === 'worktrees:31').map((c) => c.prompt)
+const withWorktreeAnswer = (inner, answerOnSecond) => {
+  let n = 0
+  return (label, prompt) => (label === 'worktrees:31' && ++n === 2 ? answerOnSecond : inner(label, prompt))
+}
+
+await check('#1521: the rework worktree setup merges the kahuna into the branch; the first pass does not', async () => {
+  const run = await runPerWave({ args: RETRY_ARGS, responder: reworkScenario({ status: 'implemented', head_sha: H2 }, { merged: [31], needs_rework: [] }) })
+  const [first, second] = wtPrompts(run.calls)
+  assert.ok(first && second, 'two worktree setups ran (first pass, rework)')
+  assert.ok(!first.includes('STEP 2') && !first.includes('REWORK branches') && !first.includes('conflicts'), 'the first pass setup is the pre-#1521 text')
+  assert.ok(second.includes('STEP 2 — REWORK branches (#1521)'), 'the rework setup has the merge step')
+  assert.ok(/git -C \S+ fetch -q origin kahuna\/\S+/.test(second) && /git -C \S+ merge --no-edit origin\/kahuna\/\S+/.test(second), 'it fetches the kahuna and merges it')
+  assert.ok(second.includes('merge --abort') && second.includes('NEVER rebase, reset or force-push'), 'a conflict is aborted, history is never rewritten')
+  assert.ok(!/git [^\n]*(rebase|reset --hard|push --force|push -f)\b[^\n]*$/m.test(second.replace(/NEVER rebase, reset or force-push[^\n]*/g, '')), 'no history-rewriting command is instructed')
+  assert.ok(second.includes('"conflicts"'), 'the return asks for conflicts')
+})
+
+await check('#1521: a conflict the setup reports is named to the rework worker; none reported means no such text', async () => {
+  const files = ['src/a.py', 'docs/b.md']
+  const inner = reworkScenario({ status: 'implemented', head_sha: H2 }, { merged: [31], needs_rework: [] })
+  const conflicted = await runPerWave({ args: RETRY_ARGS, responder: withWorktreeAnswer(inner, { worktrees: {}, conflicts: { 31: files } }) })
+  const [, second] = flightPrompts(conflicted.calls, 31)
+  assert.ok(second.includes('CONFLICTS in: src/a.py, docs/b.md') && second.includes('merge --no-edit origin/kahuna/'), 'the worker is told the files and to merge')
+  const [firstC] = flightPrompts(conflicted.calls, 31)
+  assert.ok(!firstC.includes('CONFLICTS'), 'the first dispatch is never told of a conflict')
+  const clean = await runPerWave({ args: RETRY_ARGS, responder: withWorktreeAnswer(inner, { worktrees: {}, conflicts: {} }) })
+  assert.ok(!flightPrompts(clean.calls, 31)[1].includes('CONFLICTS'), 'no conflicts reported: no conflict text')
+  const none = await runPerWave({ args: RETRY_ARGS, responder: inner })
+  assert.ok(!flightPrompts(none.calls, 31)[1].includes('CONFLICTS'), 'a setup that answers with no conflicts field: no conflict text')
+})
+
+await check('#1521: setupWorktreesPrompt with no rework issues is byte-identical to the call without the argument', async () => {
+  const base = { waveId: 'W1', targetRepo: 'o/r', targetRepoDir: '/clone', kahunaBranch: 'kahuna/1-W1', group: [31, 32] }
+  const plain = setupWorktreesPrompt(base)
+  assert.equal(setupWorktreesPrompt({ ...base, reworkIssues: [] }), plain)
+  assert.equal(setupWorktreesPrompt({ ...base, reworkIssues: [99] }), plain, 'a rework issue outside the group changes nothing')
+  const one = setupWorktreesPrompt({ ...base, reworkIssues: [32] })
+  assert.ok(one.includes('Issues [32]') && !one.includes('Issues [31'), 'only the rework issue gets the merge step')
+  assert.ok(/issue #32:\n\s+git -C \S+ fetch/.test(one) && !/issue #31:\n\s+git -C \S+ fetch/.test(one))
+})
+
+await check('#1521: a malformed conflicts answer is ignored, never a throw', async () => {
+  const inner = reworkScenario({ status: 'implemented', head_sha: H2 }, { merged: [31], needs_rework: [] })
+  for (const bad of [{ worktrees: {}, conflicts: { 31: 'src/a.py' } }, { worktrees: {}, conflicts: { 31: [] } }, { worktrees: {}, conflicts: null }]) {
+    const run = await runPerWave({ args: RETRY_ARGS, responder: withWorktreeAnswer(inner, bad) })
+    assert.equal(run.error, null, `threw on ${JSON.stringify(bad)}: ${run.error}`)
+    assert.ok(!flightPrompts(run.calls, 31)[1].includes('CONFLICTS in'), 'no conflict text from a malformed answer')
+  }
 })
 
 await check('rework returns already-present on the rejected head → rework-noop:#31, never sent to reconcile', async () => {
