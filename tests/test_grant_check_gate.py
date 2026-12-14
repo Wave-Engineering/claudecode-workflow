@@ -22,6 +22,7 @@ GATE = REPO_ROOT / "scripts" / "grant-check-gate.sh"
 
 SLUG = "acme/factory/alpha"
 PR = "42"
+AGENT = "dev-alpha-1"
 CONFIG_OK = "# Project\n\n## Toolchain\n- **Validation:** `make test`\n- **Grant check:** `oaw-factory grant check`\n"
 
 FAKE = r"""#!/usr/bin/env python3
@@ -71,9 +72,9 @@ def world(tmp_path: Path):
     return repo, env, head, tmp_path
 
 
-def _run(repo: Path, env: dict, head: str, *, pr: str = PR, slug: str = SLUG, base: str = "main", **extra: str):
+def _run(repo: Path, env: dict, head: str, *, pr: str = PR, slug: str = SLUG, base: str = "main", agent: str = AGENT, **extra: str):
     return subprocess.run(
-        ["bash", str(GATE), "check", str(repo), slug, pr, head, base],
+        ["bash", str(GATE), "check", str(repo), slug, pr, head, base, agent],
         env={**env, **extra},
         input="caller-input-must-never-reach-the-check\n",
         capture_output=True,
@@ -114,8 +115,8 @@ def test_the_command_gets_exactly_the_fixed_arguments_no_dry_run_no_stdin(world)
     repo, env, head, tmp = world
     assert _run(repo, env, head).returncode == 0
     (call,) = _calls(tmp)
-    assert call["argv"] == ["grant", "check", "--repo", SLUG, "--pr", PR, "--head", head]
-    assert "--dry-run" not in call["argv"]
+    assert call["argv"] == ["grant", "check", "--repo", SLUG, "--pr", PR, "--head", head, "--agent", AGENT]
+    assert "--dry-run" not in call["argv"] and "--approve" not in call["argv"]
     assert call["stdin"] == "", "stdin is /dev/null: the check can never read the caller's input (_run feeds it a sentinel)"
     assert Path(call["cwd"]).resolve() == repo.resolve(), "run from the repository root, where the session's identity lives"
 
@@ -295,6 +296,13 @@ def test_the_mismatch_reasons_name_what_differed(world):
         {"base": "-main"},
         {"base": "ma in"},
         {"base": ""},
+        {"agent": ""},
+        {"agent": "-dev"},
+        {"agent": "dev alpha"},
+        {"agent": "dev;id"},
+        {"agent": "dev$(id)"},
+        {"agent": "dev\n"},
+        {"agent": "dev\nextra"},
     ],
 )
 def test_bad_arguments_exit_2_and_run_nothing(world, bad):
@@ -314,6 +322,8 @@ def test_a_bad_head_exits_2_and_runs_nothing(world, head):
 def test_wrong_argument_count_and_an_unknown_command_exit_2(world):
     repo, env, head, _ = world
     assert subprocess.run(["bash", str(GATE), "check", str(repo)], env=env, capture_output=True, text=True).returncode == 2
-    assert subprocess.run(["bash", str(GATE), "grant", str(repo), SLUG, PR, head, "main"], env=env, capture_output=True, text=True).returncode == 2
+    assert subprocess.run(["bash", str(GATE), "grant", str(repo), SLUG, PR, head, "main", AGENT], env=env, capture_output=True, text=True).returncode == 2
     assert subprocess.run(["bash", str(GATE)], env=env, capture_output=True, text=True).returncode == 2
-    assert subprocess.run(["bash", str(GATE), "check", str(repo / "nope"), SLUG, PR, head, "main"], env=env, capture_output=True, text=True).returncode == 2
+    assert subprocess.run(["bash", str(GATE), "check", str(repo / "nope"), SLUG, PR, head, "main", AGENT], env=env, capture_output=True, text=True).returncode == 2
+    # the pre-#1511 six-argument form (no agent) is a usage error, never a silent grant
+    assert subprocess.run(["bash", str(GATE), "check", str(repo), SLUG, PR, head, "main"], env=env, capture_output=True, text=True).returncode == 2

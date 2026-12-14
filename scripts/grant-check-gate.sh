@@ -29,16 +29,21 @@
 # THE DECLARED COMMAND MUST BE EXACTLY `oaw-factory grant check`. The declaration is a field in a
 # project file, so it must not be able to name an arbitrary program for this gate to execute.
 #
-# THE ARGUMENTS ARE FIXED. The command gets exactly `--repo <slug> --pr <N> --head <sha>`, no stdin, a
-# timeout, and never `--dry-run` (which by design never grants). The agent's identity is the factory
-# tooling's to read from the session, never an argument here.
+# THE ARGUMENTS ARE FIXED. The command gets exactly `--repo <slug> --pr <N> --head <sha> --agent <name>`,
+# no stdin, a timeout, and never `--dry-run` (which by design never grants) or `--approve`. Every value
+# is validated before it reaches the command. <name> is the merging agent's own Dev-Name (#1511).
 #
 # RUN IT LAST. `grant check` casts the approver's approval as a side effect. /precheck must run this
 # only after the mechanical pass is established (the checklist, the AC gate, CI, the dependency scan,
 # the review), so an approval is never cast on a PR/MR whose precheck is not clean.
 #
 # Usage:
-#   grant-check-gate.sh check <repo_root> <slug> <pr> <head> <base>
+#   grant-check-gate.sh check <repo_root> <slug> <pr> <head> <base> <agent>
+#
+# <agent> is the merging agent's own Dev-Name, from the session's `.claude/agent-identity.json`
+# (/precheck resolves it). The factory tool checks the merger against the dispatch record and cannot
+# find the session's identity itself, so the gate passes it. It is self-declared, like every kit
+# identity check: this changes what the gate hands the tool, not what it trusts (#1511).
 #
 # Exit codes:
 #   0 granted (stdout: the one line `granted pr=<N> head=<sha> grant=<id>`)
@@ -65,14 +70,15 @@ not_granted() {
 	exit 1
 }
 
-[[ "${1:-}" == check && $# -eq 6 ]] || usage
-root="$2" slug="$3" pr="$4" head="$5" base="$6"
+[[ "${1:-}" == check && $# -eq 7 ]] || usage
+root="$2" slug="$3" pr="$4" head="$5" base="$6" agent="$7"
 
 [[ -d "$root" ]] || bad_args "not a directory: $root"
 [[ "$slug" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+$ ]] || bad_args "bad repository slug: $slug"
 [[ "$pr" =~ ^[1-9][0-9]*$ ]] || bad_args "bad PR/MR number: $pr"
 [[ "$head" =~ ^[0-9a-f]{40}$ ]] || bad_args "bad head sha (want 40 lowercase hex): $head"
 [[ "$base" =~ ^[A-Za-z0-9._/-]+$ && "$base" != -* && "$base" != *..* ]] || bad_args "bad base branch: $base"
+[[ "$agent" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || bad_args "bad agent Dev-Name: $agent"
 
 # The timeout is an integer in [1, 600]; anything else falls back to the default, so an environment
 # value can never remove the bound.
@@ -96,7 +102,7 @@ command -v oaw-factory >/dev/null 2>&1 || not_granted "oaw-factory is not on PAT
 
 errf="$(mktemp)" || not_granted "cannot create a temp file"
 trap 'rm -f "$errf"' EXIT
-out="$(cd "$root" && timeout "$timeout_sec" oaw-factory grant check --repo "$slug" --pr "$pr" --head "$head" </dev/null 2>"$errf")"
+out="$(cd "$root" && timeout "$timeout_sec" oaw-factory grant check --repo "$slug" --pr "$pr" --head "$head" --agent "$agent" </dev/null 2>"$errf")"
 rc=$?
 why="$(tr '\n\r' '  ' <"$errf" | cut -c1-300)"
 if [[ "$rc" -eq 124 ]]; then
