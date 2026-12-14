@@ -486,7 +486,8 @@ await check('flight CI: a group with no green flight skips reconcile', async () 
 await check('reconcile prompt: pr_merge carries expected_head_sha, and reconcile opens no PRs', async () => {
   const run = await runPerWave()
   const p = run.calls.find((c) => c.label === 'merge:1').prompt
-  assert.ok(p.includes('pr_merge(number=<its PR>, expected_head_sha="<its graded head>")'), p)
+  assert.ok(p.includes('pr_merge(repo=Example-Org/harness-target, number=<its PR>, expected_head_sha="<its graded head>")'), p)
+  assert.ok(!/pr_merge\((?!repo=)/.test(p), '#1517: no pr_merge call in the reconcile prompt without the wave repo')
   assert.ok(!p.includes('pr_create'), 'reconcile never opens a PR')
   assert.ok(p.includes('Merge ONLY the PRs listed above'), p)
   assert.ok(/for ANY reason \(ok=false: head_moved on GitLab, gh_pr_merge_failed on GitHub/.test(p), 'any non-ok pinned merge is a refusal, not only head_moved')
@@ -682,7 +683,7 @@ await check('reconcile, one flight: no local full suite, landed on its graded he
   assert.ok(p.length > 0, 'reconcile ran')
   assert.ok(!p.includes('then the FULL suite') && !p.includes(FULL_SUITE_LINE), 'no local full suite')
   assert.ok(p.includes('ONE flight') && p.includes('deferred to required CI'), 'says why, and what suite_summary records')
-  assert.ok(p.includes('pr_merge(number=<its PR>, expected_head_sha="<its graded head>")'), 'the pinned merge is untouched')
+  assert.ok(p.includes('pr_merge(repo=Example-Org/harness-target, number=<its PR>, expected_head_sha="<its graded head>")'), 'the pinned merge is untouched (and names the wave repo, #1517)')
 })
 
 await check('reconcile, two flights: commutativity_verify kept, the suite deferred to CI', async () => {
