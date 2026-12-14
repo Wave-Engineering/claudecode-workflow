@@ -251,6 +251,67 @@ def test_gitlab_merged_results_pipeline_is_the_source(tmp_path: Path) -> None:
     assert _triggers(state) == []
 
 
+PUSH_AND_MR_HEAD = (
+    '[{"id":820,"sha":"%s","ref":"%s","source":"push"},'
+    '{"id":810,"sha":"%s","ref":"refs/merge-requests/3/head","source":"merge_request_event"}]'
+) % (SHA, BRANCH, SHA)
+
+
+def test_gitlab_merged_results_beats_a_newer_branch_push_pipeline(tmp_path: Path) -> None:
+    """#1533: a project with a push pipeline AND an MR pipeline lists both under the head sha; the
+    push pipeline (the light jobs) must not stand in for the MR's own."""
+    repo = _repo(tmp_path, "gitlab")
+    state = _merged_results_state(tmp_path, **{"runs.json": PUSH_AND_MR_HEAD})
+    assert _resolve(repo, state) == f"ci run=901 ref=refs/merge-requests/3/merge sha={MERGE}"
+
+
+def test_gitlab_detached_mr_pipeline_beats_a_newer_branch_push_pipeline(tmp_path: Path) -> None:
+    """#1533: no merged-results pipeline at all, a push pipeline 820 newer than the MR head pipeline 810."""
+    repo = _repo(tmp_path, "gitlab")
+    state = _state(tmp_path, **{"runs.json": PUSH_AND_MR_HEAD})
+    assert _resolve(repo, state) == f"ci run=810 ref=refs/merge-requests/3/head sha={SHA}"
+
+
+def test_gitlab_newest_mr_pipeline_wins_among_detached_ones(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, "gitlab")
+    runs = (
+        '[{"id":811,"sha":"%s","ref":"refs/merge-requests/3/head"},{"id":830,"sha":"%s","ref":"%s"},'
+        '{"id":812,"sha":"%s","ref":"refs/merge-requests/3/head"},{"id":805,"sha":"%s","ref":"refs/merge-requests/3/head"}]'
+    ) % (SHA, SHA, BRANCH, SHA, SHA)
+    assert _resolve(repo, _state(tmp_path, **{"runs.json": runs})) == f"ci run=812 ref=refs/merge-requests/3/head sha={SHA}"
+
+
+def test_gitlab_push_pipeline_alone_is_still_the_source(tmp_path: Path) -> None:
+    """No MR pipeline for the head: today's answer, the newest non-external pipeline."""
+    repo = _repo(tmp_path, "gitlab")
+    runs = '[{"id":835,"sha":"%s","ref":"%s","source":"push"},{"id":840,"sha":"%s","ref":"%s","source":"push"},{"id":838,"sha":"%s","ref":"%s","source":"push"}]' % (SHA, BRANCH, SHA, BRANCH, SHA, BRANCH)
+    assert _resolve(repo, _state(tmp_path, **{"runs.json": runs})) == f"ci run=840 ref={BRANCH} sha={SHA}"
+
+
+def test_gitlab_mr_read_failure_wins_over_a_push_pipeline_that_exists(tmp_path: Path) -> None:
+    """#1533: the MR lookup runs first, so when it cannot be read the answer is the loud local fallback,
+    even though a push pipeline for the head is listed (the by-sha read is never reached)."""
+    repo = _repo(tmp_path, "gitlab")
+    state = _merged_results_state(tmp_path, **{"runs.json": GL_RUN, "mr_api_fail": ""})
+    assert _resolve(repo, state) == "local NO-RUN cannot read MR pipelines for 0123456"
+
+
+def test_gitlab_external_mr_ref_pipeline_is_never_taken_over_a_real_one(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, "gitlab")
+    runs = (
+        '[{"id":900,"sha":"%s","ref":"refs/merge-requests/3/head","source":"external"},'
+        '{"id":820,"sha":"%s","ref":"%s","source":"push"}]'
+    ) % (SHA, SHA, BRANCH)
+    assert _resolve(repo, _state(tmp_path, **{"runs.json": runs})) == f"ci run=820 ref={BRANCH} sha={SHA}"
+
+
+def test_github_is_unchanged_by_the_gitlab_mr_preference(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, "github")
+    state = _state(tmp_path, **{"runs.json": GH_RUN})
+    assert _resolve(repo, state) == f"ci run=555 ref={BRANCH} sha={SHA}"
+    assert not any("merge_requests" in c for c in _calls(state))
+
+
 def test_gitlab_external_pipeline_at_head_is_never_the_source(tmp_path: Path) -> None:
     """#1371 lead review: our own bare status post leaves an external pipeline on the head. A
     re-run at the same head must still resolve to the /merge pipeline, not grade off it."""
