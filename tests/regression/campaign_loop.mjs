@@ -261,6 +261,7 @@ async function main() {
   ok(/campaign\/56-x/.test(ciP) && /main/.test(ciP), 'release-CI prompt: names both refs (campaign → protected)')
   // A wave's pipeline ran against the campaign branch, which drifts from trunk — so the release
   // needs its OWN merge-result CI run against current trunk. A branch-CI signal is weaker.
+  ok(ciP.includes('pr_create(repo=o/r, head=campaign/56-x,') && ciP.includes('base=main, draft=true)') && ciP.includes('pr_list(repo=o/r)'), '#1517: release-CI prompt: pr_create and the existing-PR lookup name the wave repo')
   ok(/require_merge_result=true/.test(ciP) && /ci_wait_run/.test(ciP), 'release-CI prompt: gates on a MERGE-RESULT CI run (no per-wave pipeline tested this diff against current trunk)')
   ok(/timeout_sec=1800, poll_interval_sec=20/.test(ciP), 'release-CI prompt: the explicit bounded wait (#1035)')
   // #1357: ci_wait_run's ref is required, and a GitLab merged-results pipeline is never under the branch.
@@ -288,6 +289,7 @@ async function main() {
 
   const relP = releaseMergePrompt({ ...relArgs, prNumber: 77, headSha: 'f'.repeat(40), ciReason: 'graded-green-reason' })
   ok(/campaign\/56-x/.test(relP) && /main/.test(relP), 'release prompt: names both refs (campaign → protected)')
+  ok(relP.includes('pr_merge_wait with repo=o/r'), '#1517: the release landing poll names the wave repo')
   ok(!/ci_wait_run/.test(relP) && /Do NOT re-gate CI/.test(relP), 'release prompt: no CI wait of its own; the gate graded CI in code before this node (#1211)')
   ok(relP.includes('graded-green-reason'), "release prompt: carries the gate's reason")
   ok(relP.includes(`pr merge 77 --match-head-commit ${'f'.repeat(40)}`), 'release prompt: GitHub merge is bound to the graded head')

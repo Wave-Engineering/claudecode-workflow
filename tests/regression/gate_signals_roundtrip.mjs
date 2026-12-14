@@ -460,7 +460,10 @@ try {
 const GRADED = '9'.repeat(40) // the head the CI signal graded (#1356)
 try {
   const p = promotePrompt({ ...A, prNumber: PR, headSha: GRADED })
-  assert.match(p, new RegExp(`pr_merge\\(number=<the PR number>, expected_head_sha="${GRADED}"\\)`), '#1356: the merge is pinned to the graded head')
+  assert.match(p, new RegExp(`pr_merge\\(repo=org/repo, number=<the PR number>, expected_head_sha="${GRADED}"\\)`), '#1356/#1517: the merge is pinned to the graded head, in the wave repo')
+  assert.ok(p.includes('pr_merge_wait with repo=org/repo'), '#1517: the landing poll names the wave repo')
+  assert.ok(!/pr_merge\((?!repo=)/.test(p) && !/pr_merge_wait(?! with repo=)/.test(p), '#1517: no pr_merge / pr_merge_wait call in the promote prompt without the repo')
+  assert.ok(!/pr_status \/ pr_list(?! \(repo=| with repo=)/.test(promotePrompt({ ...A, prNumber: null, headSha: GRADED })), '#1517: the by-search lookup names the repo')
   assert.match(p, /anything but a merge.*head_moved on GitLab, gh_pr_merge_failed on GitHub.*STOP and return promoted=false/s, '#1356: any non-ok pinned merge stops the promote, not only head_moved')
   assert.match(p, /Never retry it\s+without expected_head_sha/, '#1356: a refused pin is never retried unpinned')
   assert.doesNotMatch(p, /wave_finalize/) // #5: promote does NOT open a PR anymore
@@ -725,7 +728,9 @@ try {
   assert.ok(fp.indexOf('merge-tree') < fp.indexOf('push origin'), 'the integrated check runs before the push')
   const fp2 = flightCiPrompt({ waveId: 'W-7', issue: 7, branch: 'b', worktree: '/wt/7', kahunaBranch: 'kahuna/692-x', targetRepo: 'org/repo', ciWaitSec: 600, flightHead: FH })
   assert.ok(fp2.includes(`merge-tree --write-tree origin/kahuna/692-x ${FH})`), 'it checks the head the flight returned')
-  assert.match(fp, /pr_create, NOT as a draft/)
+  assert.match(fp, /pr_create\(repo=org\/repo, head=feature\/7-W-7-x,\n {3}base=kahuna\/692-x, draft=false\), NOT as a draft/)
+  assert.ok(fp.includes('pr_list(repo=org/repo, head=feature/7-W-7-x, base=kahuna/692-x)'), '#1517: the idempotent lookup names the wave repo too')
+  assert.ok(fp.includes('a call without it goes to the SESSION'), '#1517: the prompt says why the repo is always named')
   assert.match(fp, /require_merge_result=true, pr_number=<n>,\n {3}timeout_sec=600, poll_interval_sec=15/)
   assert.ok(fp.includes('GitHub: ref="feature/7-W-7-x"') && fp.includes('GitLab: ref="refs/merge-requests/<n>/merge"'), 'the flight names its ref per platform')
   assert.ok(fp.indexOf('pr_wait_ci(') < fp.indexOf('call sdlc-server ci_wait_run'), 'the flight probes before it waits')

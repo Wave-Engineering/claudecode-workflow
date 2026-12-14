@@ -486,7 +486,8 @@ await check('flight CI: a group with no green flight skips reconcile', async () 
 await check('reconcile prompt: pr_merge carries expected_head_sha, and reconcile opens no PRs', async () => {
   const run = await runPerWave()
   const p = run.calls.find((c) => c.label === 'merge:1').prompt
-  assert.ok(p.includes('pr_merge(number=<its PR>, expected_head_sha="<its graded head>")'), p)
+  assert.ok(p.includes('pr_merge(repo=Example-Org/harness-target, number=<its PR>, expected_head_sha="<its graded head>")'), p)
+  assert.ok(!/pr_merge\((?!repo=)/.test(p), '#1517: no pr_merge call in the reconcile prompt without the wave repo')
   assert.ok(!p.includes('pr_create'), 'reconcile never opens a PR')
   assert.ok(p.includes('Merge ONLY the PRs listed above'), p)
   assert.ok(/for ANY reason \(ok=false: head_moved on GitLab, gh_pr_merge_failed on GitHub/.test(p), 'any non-ok pinned merge is a refusal, not only head_moved')

@@ -755,7 +755,7 @@ function primeReconcilePrompt(built, merged) {
     `3. Run the REAL sdlc-server tools: commutativity_verify (PAIRWISE mode across this group's branches —`,
     `   base_ref=${KAHUNA_BRANCH} — to prove the composed diff is safe to land) BEFORE merging, then the FULL suite.`,
     `   The flight CI node opened each PR and graded its CI green on the head shown: do NOT open PRs. Land each`,
-    `   with sdlc-server pr_merge(number=<its PR>, expected_head_sha="<its graded head>"). If a merge refuses`,
+    `   with sdlc-server pr_merge(repo=${TARGET_REPO}, number=<its PR>, expected_head_sha="<its graded head>"). If a merge refuses`,
     `   for ANY reason (ok=false: head_moved on GitLab, gh_pr_merge_failed on GitHub, where a stale pin is not`,
     `   classified, or any other error), that flight did not land: report it in needs_rework with reason`,
     `   "pinned merge refused: <the error>". Never retry it without expected_head_sha, and never merge it any other way.`,
