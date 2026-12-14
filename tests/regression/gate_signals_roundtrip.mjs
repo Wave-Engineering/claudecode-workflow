@@ -555,6 +555,8 @@ try {
     // the prompt
     const pp = promotePrompt({ waveId: 'W1', kahunaBranch: 'kahuna/1-W1', integrationBase: 'main', targetRepo: 'o/r', prNumber: 9, headSha: H, ciWaitSec: 1800 }).replace(/\s+/g, ' ')
     assert.match(pp, /enrolled:true with merged:false/); assert.match(pp, /pr_merge_wait with repo=o\/r, number=<the PR number>, timeout_sec=1800,/)
+    assert.match(pp, /anything but a merge or an ok enrollment \(enrolled:true, merged:false: a merge train or queue, handled in the TRAIN paragraph below\)/, 'step 3 does not tell the agent to STOP on an enrollment')
+    assert.match(pp, /THE TRAIN PARAGRAPH — A MERGE TRAIN OR QUEUE/)
     assert.match(pp, /never re-run or re-enroll the merge/); assert.match(pp, /final_head_sha/); assert.match(pp, /final_state/)
     assert.match(promotePrompt({ waveId: 'W1', kahunaBranch: 'kahuna/1-W1', integrationBase: 'main', targetRepo: 'o/r', prNumber: 9, headSha: H }).replace(/\s+/g, ' '), /timeout_sec=420,/)
     for (const k of ['enrolled', 'final_state', 'final_head_sha']) assert.ok(k in PROMOTE_RESULT.properties, k)
