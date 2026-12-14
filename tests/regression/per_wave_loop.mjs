@@ -66,6 +66,37 @@ await check('harness: deterministic Date and Math still work', async () => {
   assert.deepEqual(run.result, ['2026-10-24T00:00:00.000Z', 2])
 })
 
+// ── #1525: the commutativity signal's ORACLE_REQUIRED is waived on a merge-train project ──────────────
+const oracle = (extra) => only({ 'gate:commutativity': { signal: 'commutativity', passed: false, detail: 'probe: oracle required', verdict: 'ORACLE_REQUIRED', warnings: [], ...extra } })
+
+await check('#1525: ORACLE_REQUIRED on a merge-train project passes the gate and promotes, and the gate says why', async () => {
+  const run = await runPerWave({ responder: oracle({ merge_trains_enabled: true, pipeline_must_succeed: true }) })
+  assert.equal(run.error, null, `the run threw: ${run.error?.stack || run.error}`)
+  assert.equal(run.result.gate, 'PASS')
+  assert.equal(run.result.integrated, true)
+  const prompt = run.calls.find((c) => c.label === 'gate:commutativity').prompt
+  assert.ok(prompt.includes('merge_trains_enabled') && prompt.includes('projects/<url-encoded'), 'the agent is asked for the train facts of the TARGET repo')
+})
+
+await check('#1525: ORACLE_REQUIRED without a train (or with either fact not true) still HOLDs the wave', async () => {
+  for (const facts of [{}, { merge_trains_enabled: false, pipeline_must_succeed: true }, { merge_trains_enabled: true, pipeline_must_succeed: null }]) {
+    const run = await runPerWave({ responder: oracle(facts) })
+    assert.equal(run.error, null, String(run.error))
+    assert.notEqual(run.result.gate, 'PASS', JSON.stringify(facts))
+    assert.equal(run.result.integrated, false, JSON.stringify(facts))
+    assert.ok(!run.calls.some((c) => c.label === 'promote'), 'a held wave never promotes')
+  }
+})
+
+await check('#1525: a WEAK verdict, or a timeout posing as ORACLE_REQUIRED, still HOLDs on a train project', async () => {
+  const train = { merge_trains_enabled: true, pipeline_must_succeed: true }
+  for (const extra of [{ verdict: 'WEAK' }, { warnings: ['probe timed out after 60s'] }]) {
+    const run = await runPerWave({ responder: oracle({ ...train, ...extra }) })
+    assert.notEqual(run.result.gate, 'PASS', JSON.stringify(extra))
+    assert.equal(run.result.integrated, false)
+  }
+})
+
 await check('baseline: the defaults run a clean wave end to end and integrate', async () => {
   const run = await runPerWave()
   assert.equal(run.error, null, `the run threw: ${run.error?.stack || run.error}`)
