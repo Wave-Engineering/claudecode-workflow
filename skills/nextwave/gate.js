@@ -348,6 +348,142 @@ export function ciVerdict(ev, prNumber) {
   return v.pass ? { ...sig, head: v.head } : sig
 }
 
+// ── Full pipeline (#1504): the repo's declared full gate jobs, green on the promotion head ─────
+// The CI signal above grades the promotion MR's merge-result pipeline. In a repo whose MR pipeline
+// is a fast subset (lint and an image floor, no tests), that pipeline is green while the repo's full
+// gate jobs, run on the same head, are red; the gate then PASSed a wave whose tests were red. The
+// optional `fullPipeline` launch arg, `{ jobs: [...], trigger?: '...' }`, names the jobs that must
+// be green on the head. Absent, nothing is graded and nothing changes. Present, this is a FIFTH
+// signal: a pipeline for the head must contain every named job, each green. It is the same
+// "every declared job present and green, in ONE run" rule as `precheck-ci-source.sh coverage`.
+// v1 only REFUSES to pass; it never starts the pipeline (that is a cost-per-wave decision, and a
+// trigger per forge). `trigger` is shown in the HOLD so whoever reads it knows what to start.
+export const FULL_PIPELINE_EVIDENCE = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['head_sha', 'head_sha_final', 'runs'],
+  properties: {
+    head_sha: { type: 'string' }, // the promotion PR's head, read BEFORE the pipelines
+    head_sha_final: { type: 'string' }, // the same head, read again AFTER the last read
+    runs: {
+      type: 'array', // EVERY pipeline for the head, unfiltered, each with ALL its jobs
+      items: {
+        type: 'object',
+        additionalProperties: true,
+        properties: {
+          id: { type: 'integer' },
+          sha: { type: 'string' },
+          ref: { type: ['string', 'null'] },
+          status: { type: ['string', 'null'] },
+          jobs: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: true,
+              properties: { name: { type: 'string' }, status: { type: ['string', 'null'] } },
+            },
+          },
+        },
+      },
+    },
+    notes: { type: 'string' },
+  },
+}
+
+// Why a `fullPipeline` arg cannot be used, or null when it can. A malformed arg HOLDs: a typo in the
+// launch args must never turn the check off.
+export function fullPipelineSpecError(spec) {
+  if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) return 'is not an object'
+  if (!Array.isArray(spec.jobs) || spec.jobs.length === 0) return '`jobs` must be a non-empty list of job names'
+  if (spec.jobs.some((j) => typeof j !== 'string' || j.trim() === '')) return '`jobs` must hold only non-empty strings'
+  if (spec.trigger !== undefined && typeof spec.trigger !== 'string') return '`trigger` must be a string'
+  return null
+}
+
+export function fullPipelinePrompt({ waveId, kahunaBranch, integrationBase, targetRepo, prNumber, jobs }) {
+  const prRef = prNumber != null ? `PR #${prNumber}` : `the open ${kahunaBranch}→${integrationBase} PR/MR`
+  const enc = `<url-encoded ${targetRepo}>`
+  const head = (field) => headReadLines({ targetRepo, prNumber, field }).map((l) => `   ${l}`)
+  return [
+    `Trust-gate FULL-PIPELINE evidence for wave ${waveId}. Report FACTS about the pipelines that ran on the`,
+    `head of the promotion ${prRef} (${kahunaBranch}→${integrationBase}, repo=${targetRepo}). You gather facts only:`,
+    `the gate grades them in code, so do not decide pass or fail, and do not run, re-run or trigger any pipeline.`,
+    `The jobs the gate cares about (do NOT filter to them; report every job of every run you read): ${jobs.join(', ')}.`,
+    ``,
+    `1. The head, FIRST:`,
+    ...head('head_sha'),
+    `2. EVERY pipeline for exactly that sha, unfiltered, newest and oldest, any ref, any status:`,
+    `   GitHub: gh api --paginate "repos/${targetRepo}/actions/runs?head_sha=<head_sha>&per_page=100" | jq -s '[.[].workflow_runs[] | {id, sha: .head_sha, ref: .head_branch, status: (.conclusion // .status)}]'`,
+    `   GitLab: glab api "projects/${enc}/pipelines?sha=<head_sha>&per_page=100" | jq '[.[] | {id, sha, ref, status}]'`,
+    `3. For EACH run in step 2, ALL its jobs (page through every page; a run has more than one page of jobs more often than you think):`,
+    `   GitHub: gh api --paginate "repos/${targetRepo}/actions/runs/<id>/jobs?per_page=100" | jq -s '[.[].jobs[] | {name, status: (.conclusion // .status)}]'`,
+    `   GitLab: glab api "projects/${enc}/pipelines/<id>/jobs?per_page=100" | jq '[.[] | {name, status}]'`,
+    `   Copy each job's name and status EXACTLY as the forge printed them. A job that is still running, skipped,`,
+    `   manual or cancelled is reported with that status; never turn it into success, and never drop it.`,
+    `4. LAST: the head again, in case it moved while you read:`,
+    ...head('head_sha_final'),
+    ``,
+    `Return head_sha (step 1), runs (steps 2-3: id, sha, ref, status, and jobs for every run; [] if there are none),`,
+    `head_sha_final (step 4), notes (1-2 sentences). Report what you READ. A missing fact holds the wave; it never`,
+    `passes it.`,
+  ].join('\n')
+}
+
+// Grades the evidence in code. The rule: among the runs for exactly the head, the NEWEST run that
+// contains every named job is the one that counts, and every named job in it must be `success`. A newer
+// run that lacks the jobs (the fast subset) is ignored; a newer run that has them and is red decides.
+export function fullPipelineVerdict(ev, spec) {
+  const sig = (passed, detail, extra = {}) => ({ signal: 'full-pipeline', passed, detail, ...extra })
+  const bad = fullPipelineSpecError(spec)
+  if (bad) return sig(false, `HOLD: fullPipeline ${bad}. A malformed launch arg never turns the check off`)
+  const how = spec.trigger ? ` To start it: ${spec.trigger}` : ''
+  const jobs = [...new Set(spec.jobs.map((j) => j.trim()))]
+  const notes = ev?.notes ? ` | agent: ${String(ev.notes).slice(0, 200)}` : ''
+  const hold = (why) => sig(false, `HOLD: ${why}${how}${notes}`)
+  const head = ev?.head_sha
+  if (!isMergeSha(head) || !isMergeSha(ev?.head_sha_final)) {
+    return hold('the promotion head was not read, well-formed, both before and after the pipelines, so nothing can be bound to it')
+  }
+  if (ev.head_sha_final !== head) {
+    return hold(`the head moved while the pipelines were read (${head.slice(0, 8)} → ${ev.head_sha_final.slice(0, 8)})`)
+  }
+  if (!Array.isArray(ev.runs)) return hold('the pipelines were not reported')
+  const atHead = ev.runs.filter((r) => r && r.sha === head)
+  if (atHead.length === 0) {
+    return hold(`no pipeline ran on the head ${head.slice(0, 8)} (the jobs ${jobs.join(', ')} have not run on it)`)
+  }
+  if (atHead.some((r) => !Number.isInteger(r.id))) {
+    return hold('a pipeline for the head has no integer id, so the newest cannot be determined')
+  }
+  const jobsOf = (r) => (Array.isArray(r.jobs) ? r.jobs.filter((j) => j && typeof j.name === 'string') : [])
+  const missingIn = (r) => jobs.filter((n) => !jobsOf(r).some((j) => j.name === n))
+  const newestOf = (rs) => rs.reduce((a, b) => (b.id > a.id ? b : a))
+  const complete = atHead.filter((r) => missingIn(r).length === 0)
+  if (complete.length === 0) {
+    const r = newestOf(atHead)
+    const ran = jobsOf(r).map((j) => j.name).slice(0, 8).join(', ') || 'no jobs'
+    return hold(`no pipeline for the head ${head.slice(0, 8)} contains every named job: the newest, #${r.id}, lacks ${missingIn(r).join(', ')} (it ran: ${ran})`)
+  }
+  const run = newestOf(complete)
+  const notGreen = jobs.flatMap((n) => jobsOf(run).filter((j) => j.name === n && j.status !== 'success').map((j) => `${n}=${j.status ?? 'no status'}`))
+  if (notGreen.length > 0) {
+    return hold(`pipeline #${run.id} on the head ${head.slice(0, 8)} is not green: ${notGreen.join(', ')}`)
+  }
+  return sig(true, `PASS: pipeline #${run.id} on the head ${head.slice(0, 8)} has every named job green (${jobs.join(', ')})${notes}`, { head })
+}
+
+// The full pipeline must be the one for the head CI graded, compared across the two agents (as the
+// trivy scan is, #1356): a full run green on another sha proves nothing about the head being promoted.
+export function bindFullPipelineToGradedHead(signals) {
+  const ci = signals.find((s) => s?.signal === 'ci')
+  return signals.map((s) => {
+    if (s?.signal !== 'full-pipeline' || !s.passed || !ci?.passed || !isMergeSha(ci.head)) return s
+    if (s.head === ci.head) return s
+    const h = typeof s.head === 'string' && s.head ? s.head.slice(0, 8) : 'missing'
+    return { signal: 'full-pipeline', passed: false, detail: `HOLD: FULL PIPELINE NOT OF THE GRADED HEAD: CI graded ${ci.head.slice(0, 8)}, the full pipeline is for ${h}` }
+  })
+}
+
 // ── Flight CI (#1356, triage #39): a flight lands on the kahuna only green on its own head ─────
 // Prime(reconcile) used to open and merge each flight PR with no CI condition at all, so a flight
 // whose check-runs had all failed (a billing failure) squash-merged into the kahuna, while a sibling

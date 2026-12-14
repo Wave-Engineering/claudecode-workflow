@@ -63,6 +63,11 @@ import {
   CI_WAIT_DEFAULT_SEC,
   ciWaitBudget,
   ciVerdict,
+  FULL_PIPELINE_EVIDENCE,
+  fullPipelinePrompt,
+  fullPipelineSpecError,
+  fullPipelineVerdict,
+  bindFullPipelineToGradedHead,
   reviewStagePrompt,
   REVIEW_STAGE,
   reviewSignalPrompt,
@@ -185,6 +190,10 @@ const PLAN_ID = params.planId ?? null // wave plan id — wave_finalize needs it
 // #1502: the clone that holds the wave plan, when it is not this wave's clone (cross-repo feature, or a plan
 // repo that owns no wave). The PR-open node seeds the plan state from it into TARGET_REPO_DIR. Absent: no seed.
 const PLAN_REPO_DIR = params.planRepoDir ?? null
+// #1504: the repo's declared full gate jobs, `{ jobs: [...], trigger?: '...' }`. Absent (undefined or null): the
+// gate weighs its four signals as before. Present, in ANY shape, it adds a fifth: a malformed value HOLDs
+// (fullPipelineVerdict), so a typo in the launch args can never turn the check off.
+const FULL_PIPELINE = params.fullPipeline ?? null
 // FlightDeck activity id (#1026): key telemetry on the CAMPAIGN (planId), not the
 // wave — a per-WAVE_ID activity spawned a separate card per wave. Falls back to
 // WAVE_ID only for a bare/test run with no planId. `--wave` still tags the wave.
@@ -1173,12 +1182,23 @@ if (!halt && pending.size === 0) {
       // The label is forced in code (#1356 review): bindScanToGradedHead finds the scan by it, and the
       // agent writes its own.
       ).then((s) => ({ ...s, signal: 'trivy' })).then(trivyTreeBound).then(trivyCoverage).catch((e) => conservativeFail('trivy', e)),
+      // 5. (#1504, only when `fullPipeline` is set) the repo's declared full gate jobs, green on the promotion
+      //    head. The agent reads the pipelines for the head and copies each job's status; fullPipelineVerdict
+      //    grades them in code. A malformed `fullPipeline` skips the agent and HOLDs straight away.
+      ...(FULL_PIPELINE === null ? [] : [() => (fullPipelineSpecError(FULL_PIPELINE) !== null
+        ? Promise.resolve(fullPipelineVerdict(null, FULL_PIPELINE))
+        : agent(
+          fullPipelinePrompt({ waveId: WAVE_ID, kahunaBranch: KAHUNA_BRANCH, integrationBase: INTEGRATION_BASE, targetRepo: TARGET_REPO, prNumber: promotionPrNumber, jobs: FULL_PIPELINE.jobs.map((j) => j.trim()) }),
+          { label: 'gate:full-pipeline', phase: 'Trust gate', schema: FULL_PIPELINE_EVIDENCE, agentType: 'general-purpose' },
+        ).then((ev) => fullPipelineVerdict(ev, FULL_PIPELINE))
+      ).catch((e) => conservativeFail('full-pipeline', e))]),
       // A null/undefined slot (an SDK-level failure upstream of the per-signal .catch) must become a
-      // conservative-fail, NEVER be dropped — the gate must always weigh exactly 4 signals, or a
-      // missing signal silently becomes a PASS (absence-of-evidence-as-safety). #687 review.
-    ])).map((s, i) => s ?? conservativeFail(['commutativity', 'ci', 'review', 'trivy'][i], 'signal slot returned null/undefined'))
+      // conservative-fail, NEVER be dropped — the gate must always weigh every signal it was given (4, or 5
+      // with `fullPipeline`), or a missing signal silently becomes a PASS (absence-of-evidence-as-safety). #687 review.
+    ])).map((s, i) => s ?? conservativeFail(['commutativity', 'ci', 'review', 'trivy', 'full-pipeline'][i], 'signal slot returned null/undefined'))
     // #1356 (triage #25): the scan must be of the head CI graded, compared across the two agents.
-    const signals = bindScanToGradedHead(rawSignals)
+    // #1504: so must the full pipeline, when there is one.
+    const signals = bindFullPipelineToGradedHead(bindScanToGradedHead(rawSignals))
 
     const failed = signals.filter((s) => !s.passed)
     // #1356 (triage #6): a PASS carries the head CI graded; the promote merge is pinned to it.
