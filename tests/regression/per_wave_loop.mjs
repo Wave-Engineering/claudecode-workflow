@@ -281,6 +281,83 @@ await check('a rework dispatch carries the reason and the rejected head; the fir
   assert.ok(second.includes('rework_not_applied'), 'the rework flight is offered rework_not_applied')
 })
 
+// ── #1539: `reopen` re-opens an issue that already merged into the kahuna ────────────────────────────
+const ALL_MERGED = { merged: [31, 33], pending: [] }
+const reopenArgs = (reopen) => ({ ...RETRY_ARGS, reopen })
+const LATE = 'the ZIP mtime must be pinned to UTC (found by the gate review)'
+
+await check('#1539: a merged issue re-opened by `reopen` gets one rework flight with the late-finding reason, then the wave promotes', async () => {
+  const flights = []
+  const run = await runPerWave({
+    args: reopenArgs([{ issue: 31, reason: LATE }]),
+    responder: (label, prompt) => {
+      if (label === 'rehydrate') return rehydrated(ALL_MERGED)
+      if (label.startsWith('flight:#')) { flights.push(label); return { issue: Number(label.slice(8)), status: 'implemented', head_sha: '9'.repeat(40) } }
+      return HARNESS_DEFAULT
+    },
+  })
+  assert.equal(run.error, null, `the run threw: ${run.error?.stack || run.error}`)
+  assert.deepEqual(flights, ['flight:#31'], 'only the re-opened issue flies')
+  const p = run.calls.find((c) => c.label === 'flight:#31').prompt.replace(/\s+/g, ' ')
+  assert.match(p, /REWORK \(#1539\): this issue had ALREADY MERGED into the kahuna, and a late finding re-opened it/)
+  assert.ok(p.includes(LATE) && !p.includes('LATE FINDING (re-opened'), 'the finding is quoted without the internal prefix')
+  assert.doesNotMatch(p, /reconcile REJECTED/, 'nothing was rejected')
+  assert.doesNotMatch(p, /IDEMPOTENT RESUME/, 'a re-open is never offered the already-present shortcut')
+  assert.equal(run.result.gate, 'PASS'); assert.equal(run.result.integrated, true)
+  assert.deepEqual(run.result.reworkCount, { 31: 1 })
+  assert.ok(run.logs.some((l) => l.startsWith('[#1539] reopen #31 (rework #1)')))
+  // the worktree setup merged the kahuna into the branch (#1521) because it is a rework
+  assert.ok(run.calls.some((c) => c.label.startsWith('worktrees:') && c.prompt.includes('STEP 2 — REWORK branches (#1521)')))
+})
+
+await check('#1539: the count is shared with reconcile\'s: an issue at maxRework refuses a reopen before any dispatch', async () => {
+  const run = await runPerWave({ args: reopenArgs([{ issue: 31, reason: LATE }]), responder: only({ rehydrate: rehydrated({ ...ALL_MERGED, reworkCount: { 31: 3 } }) }) })
+  assert.ok(run.error && /reopen #31: it has already been reworked 3 time\(s\) and maxRework is 3/.test(run.error.message), String(run.error))
+  assert.ok(!run.calls.some((c) => c.label.startsWith('flight:') || c.label.startsWith('gate:')), 'nothing dispatched')
+  const ok = await runPerWave({ args: { ...reopenArgs([{ issue: 31, reason: LATE }]), maxRework: 5 }, responder: only({ rehydrate: rehydrated({ ...ALL_MERGED, reworkCount: { 31: 3 } }) }) })
+  assert.equal(ok.error, null, String(ok.error)); assert.deepEqual(ok.result.reworkCount, { 31: 4 }, 'a raised maxRework allows it, on the same counter')
+})
+
+for (const [what, reopen, why] of [
+  ['not an array', { issue: 31, reason: 'x' }, /it must be an array/],
+  ['an entry that is not an object', ['31'], /entry 0 is not an object/],
+  ['null entry', [null], /entry 0 is not an object/],
+  ['a non-integer issue', [{ issue: '31', reason: 'x' }], /entry 0 has no positive integer issue/],
+  ['a fractional issue', [{ issue: 3.5, reason: 'x' }], /entry 0 has no positive integer issue/],
+  ['an issue outside the wave', [{ issue: 99, reason: 'x' }], /#99 is not one of this wave's issues \[31, 33\]/],
+  ['an empty reason', [{ issue: 31, reason: '  ' }], /entry 0 \(#31\) has no reason/],
+  ['a missing reason', [{ issue: 31 }], /entry 0 \(#31\) has no reason/],
+  ['a non-string reason', [{ issue: 31, reason: 7 }], /entry 0 \(#31\) has no reason/],
+  ['a duplicate issue', [{ issue: 31, reason: 'a' }, { issue: 31, reason: 'b' }], /#31 is listed twice/],
+]) {
+  await check(`#1539: a malformed reopen (${what}) throws before any dispatch, naming the problem`, async () => {
+    const run = await runPerWave({ args: reopenArgs(reopen), responder: only({ rehydrate: rehydrated(ALL_MERGED) }) })
+    assert.ok(run.error && /bad reopen launch arg/.test(run.error.message) && why.test(run.error.message), String(run.error))
+    assert.equal(run.calls.length, 0, `nothing ran; labels: ${run.calls.map((c) => c.label).join(' ')}`)
+  })
+}
+
+await check('#1539: reopening an issue that is already re-opened (pending with a context) is a no-op; one that never merged throws', async () => {
+  const again = await runPerWave({
+    args: reopenArgs([{ issue: 31, reason: LATE }]),
+    responder: only({ rehydrate: rehydrated({ merged: [33], pending: [31], reworkCount: { 31: 1 }, reworkContext: { 31: { reason: 'LATE FINDING (re-opened after it merged into the kahuna): ' + LATE, head: null } } }) }),
+  })
+  assert.equal(again.error, null, String(again.error))
+  assert.deepEqual(again.result.reworkCount, { 31: 1 }, 'the count is not bumped twice')
+  assert.ok(again.logs.some((l) => l.includes('[#1539] reopen #31: already re-opened by an earlier launch')))
+  const never = await runPerWave({ args: reopenArgs([{ issue: 31, reason: LATE }]), responder: only({ rehydrate: rehydrated({ merged: [], pending: [31, 33] }) }) })
+  assert.ok(never.error && /reopen #31: it is not merged into \S+ .* so there is nothing to re-open/.test(never.error.message), String(never.error))
+  assert.equal(never.calls.filter((c) => c.label.startsWith('flight:')).length, 0)
+})
+
+await check('#1539: no reopen arg changes nothing; `reopen: []` and `null` are the same as absent', async () => {
+  for (const reopen of [undefined, [], null]) {
+    const run = await runPerWave({ args: reopenArgs(reopen), responder: only({ rehydrate: rehydrated({ merged: [], pending: [31, 33] }) }) })
+    assert.equal(run.error, null, String(run.error)); assert.deepEqual(run.result.reworkCount, {})
+    assert.ok(!run.logs.some((l) => l.includes('[#1539]')))
+  }
+})
+
 // ── #1521: a rework branch is merged up to the kahuna first (an earlier pass was squash-merged into it) ──
 const wtPrompts = (calls) => calls.filter((c) => c.label === 'worktrees:31').map((c) => c.prompt)
 const withWorktreeAnswer = (inner, answerOnSecond) => {
