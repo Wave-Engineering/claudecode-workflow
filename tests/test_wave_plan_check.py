@@ -635,6 +635,65 @@ def test_record_unusable_input_exits_2_without_a_traceback(tmp_path: Path, text:
     _assert_clean_exit_2(out)
 
 
+def test_record_deeply_nested_yaml_exits_2_not_a_traceback(tmp_path: Path) -> None:
+    out = _run_record(tmp_path, "dispatch: " + "[" * 5000 + "]" * 5000 + "\n")
+    _assert_clean_exit_2(out)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "      ci_authoritative: true\n      ci_authoritative: false\n",
+        "      full_pipeline: {jobs: [a], trigger: x}\n      full_pipeline: {jobs: [b], trigger: y}\n",
+    ],
+)
+def test_record_duplicate_keys_are_refused_not_last_one_wins(tmp_path: Path, extra: str) -> None:
+    _assert_clean_exit_2(_run_record(tmp_path, _note(_record_yaml(w1_extra=extra))))
+
+
+def test_record_duplicate_wave_ids_are_refused(tmp_path: Path) -> None:
+    block = _record_yaml() + "    wave-1:\n      project: x\n"
+    _assert_clean_exit_2(_run_record(tmp_path, _note(block)))
+    _assert_clean_exit_2(_run_record(tmp_path, _note(_record_yaml(wave_ids=("1", "wave-2")).replace("    wave-2:", '    "1":\n      project: x\n    wave-2:', 1))))
+
+
+@pytest.mark.parametrize("spelling", ["yes", "on", "Yes", "TRUE", "True"])
+def test_record_only_lowercase_true_false_are_booleans(tmp_path: Path, spelling: str) -> None:
+    out = _run_record(tmp_path, _note(_record_yaml(w1_extra=f"      ci_authoritative: {spelling}\n")))
+    assert out.returncode == 1 and "FAIL record-ci-authoritative: wave wave-1" in out.stdout, out.stdout + out.stderr
+    assert _objs(out) == []
+
+
+def test_record_an_unrelated_broken_yaml_block_does_not_hide_the_dispatch_block(tmp_path: Path) -> None:
+    note = "```yaml\nthis: [is: not valid\n```\n\n" + _note(_record_yaml(w1_extra="      ci_authoritative: true\n"))
+    out = _run_record(tmp_path, note)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert _objs(out)[0]["ciAuthoritative"] is True
+
+
+def test_record_only_broken_yaml_blocks_exit_2(tmp_path: Path) -> None:
+    _assert_clean_exit_2(_run_record(tmp_path, "```yaml\nthis: [is: not valid\n```\n"))
+
+
+def test_record_full_pipeline_trigger_is_optional(tmp_path: Path) -> None:
+    out = _run_record(tmp_path, _note(_record_yaml(w2_extra="      full_pipeline: {jobs: [unit]}\n")))
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert _objs(out)[1]["fullPipeline"] == {"jobs": ["unit"]}
+
+
+def test_record_whitespace_only_job_name_is_refused(tmp_path: Path) -> None:
+    out = _run_record(tmp_path, _note(_record_yaml(w1_extra='      full_pipeline: {jobs: ["  "], trigger: go}\n')))
+    assert out.returncode == 1 and "FAIL record-full-pipeline: wave wave-1" in out.stdout
+
+
+def test_record_yml_fence_and_unterminated_fence(tmp_path: Path) -> None:
+    block = _record_yaml(w1_extra="      ci_authoritative: true\n")
+    yml = _run_record(tmp_path, f"Note.\n\n```yml\n{block}```\n")
+    assert yml.returncode == 0 and _objs(yml)[0]["ciAuthoritative"] is True
+    # an unterminated fence is not a block; the text is then read as bare YAML, which a note is not
+    _assert_clean_exit_2(_run_record(tmp_path, f"Note.\n\n```yaml\n{block}"))
+
+
 def test_record_missing_file_exits_2(tmp_path: Path) -> None:
     plan_path = tmp_path / "plan.json"
     plan_path.write_text(json.dumps(_plan()))

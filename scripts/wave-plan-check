@@ -162,21 +162,53 @@ def load_record(source: str) -> dict:
     except (OSError, UnicodeDecodeError) as exc:
         raise InputError(f"cannot read the dispatch record {source}: {exc}") from exc
 
+    class _StrictLoader(yaml.SafeLoader):
+        """safe_load that cannot hide a value: no duplicate keys, and only true/false are booleans (not yes/on/no/off)."""
+
+        def construct_mapping(self, node, deep=False):
+            seen = set()
+            for key_node, _value_node in node.value:
+                try:
+                    key = self.construct_object(key_node, deep=True)
+                    hash(key)
+                except TypeError:
+                    continue  # an unhashable key is refused by the base class
+                if key in seen:
+                    raise yaml.constructor.ConstructorError(None, None, f"duplicate key {key!r}", key_node.start_mark)
+                seen.add(key)
+            return super().construct_mapping(node, deep)
+
+    _StrictLoader.yaml_implicit_resolvers = {
+        first: [(tag, rx) for tag, rx in rules if tag != "tag:yaml.org,2002:bool"]
+        for first, rules in yaml.SafeLoader.yaml_implicit_resolvers.items()
+    }
+    _StrictLoader.add_implicit_resolver("tag:yaml.org,2002:bool", re.compile(r"^(?:true|false)$"), list("tf"))
+
     def parse(body: str):
         try:
-            return yaml.safe_load(body)
+            return yaml.load(body, Loader=_StrictLoader)  # noqa: S506 - a SafeLoader subclass
         except yaml.YAMLError as exc:
             raise InputError(f"the dispatch record is not valid YAML: {str(exc).splitlines()[0] if str(exc) else exc}") from exc
+        except RecursionError as exc:
+            raise InputError("the dispatch record is nested too deeply to read") from exc
 
     candidates = []
-    for match in _FENCE_RE.finditer(text):
-        data = parse(match.group(3))
+    first_error: InputError | None = None
+    blocks = list(_FENCE_RE.finditer(text))
+    for match in blocks:
+        try:
+            data = parse(match.group(3))
+        except InputError as exc:
+            first_error = first_error or exc  # an unrelated block that is not YAML must not hide the dispatch block
+            continue
         if isinstance(data, dict) and "dispatch" in data:
             candidates.append(data)
     if len(candidates) > 1:
         raise InputError("the dispatch record holds more than one fenced yaml block with `dispatch:`; the note must carry exactly one")
     if candidates:
         data = candidates[0]
+    elif blocks and first_error is not None:
+        raise first_error
     else:
         data = parse(text)
     if not isinstance(data, dict) or not isinstance(data.get("dispatch"), dict):
@@ -184,7 +216,10 @@ def load_record(source: str) -> dict:
     waves = data["dispatch"].get("waves")
     if not isinstance(waves, dict) or not waves:
         raise InputError("the dispatch record has no `dispatch.waves` mapping")
-    return {str(wid): wave for wid, wave in waves.items()}
+    by_id = {str(wid): wave for wid, wave in waves.items()}
+    if len(by_id) != len(waves):
+        raise InputError("the dispatch record has two wave ids that read the same (for example 1 and \"1\")")
+    return by_id
 
 
 def _record_wave_args(wid: str, rec: dict) -> tuple[dict, list[str]]:
