@@ -461,7 +461,8 @@ export function fullPipelineSpecError(spec) {
   return null
 }
 
-export function fullPipelinePrompt({ waveId, kahunaBranch, integrationBase, targetRepo, prNumber, jobs }) {
+export function fullPipelinePrompt({ waveId, kahunaBranch, integrationBase, targetRepo, prNumber, jobs, ciWaitSec }) {
+  const waitSec = ciWaitBudget(ciWaitSec)
   const prRef = prNumber != null ? `PR #${prNumber}` : `the open ${kahunaBranch}→${integrationBase} PR/MR`
   const enc = `<url-encoded ${targetRepo}>`
   const head = (field) => headReadLines({ targetRepo, prNumber, field }).map((l) => `   ${l}`)
@@ -490,7 +491,19 @@ export function fullPipelinePrompt({ waveId, kahunaBranch, integrationBase, targ
     `   GitLab: glab api --paginate "projects/${enc}/pipelines/<id>/jobs?per_page=100" | jq -s 'add // [] | [.[] | {name, status}]'`,
     `   Copy each job's name and status EXACTLY as the forge printed them. A job that is still running, skipped,`,
     `   manual or cancelled is reported with that status; never turn it into success, and never drop it.`,
-    `4. LAST, the head again, in case it moved while you read:`,
+    `3b. WAIT for runs still in progress (#1527), for at most ${waitSec} seconds in total (the CI wait budget, never longer). A run`,
+    `   for the head (a run whose sha is the head, or a refs/merge-requests/<n>/merge or /train run you listed in step 2)`,
+    `   is IN PROGRESS when its status is one of: created, pending, preparing, waiting_for_resource, scheduled, queued,`,
+    `   in_progress, waiting, running. It is TERMINAL when it is success, failed, failure, canceled, cancelled, skipped,`,
+    `   timed_out, neutral, action_required, stale or startup_failure, and it will not progress when it is manual: never`,
+    `   wait on a manual or a terminal run. If NO run for the head is in progress, skip this step. Otherwise sleep 30`,
+    `   seconds, then re-read steps 2 and 3 IN FULL (the run list, and ALL the jobs of EVERY run, since a new run may`,
+    `   have appeared and a run's jobs change as it goes), and repeat until no run for the head is in progress or the ${waitSec}s are`,
+    `   spent. Count the time you actually slept. Report what your LAST read printed, never a status from an earlier`,
+    `   read. If the budget ran out with a run still in progress, say so in notes ("waited ${waitSec}s; run #<id> still`,
+    `   <status>"): the gate then holds the wave on that run, which is correct. This wait is read-only: never start,`,
+    `   re-run, retry or cancel a pipeline, and never wait on anything but the runs for the head.`,
+    `4. LAST, the head again, in case it moved while you read (after the final read of step 3b):`,
     ...head('head_sha_final'),
     ``,
     `Return head_sha (step 1), runs (steps 2-3: id, sha, ref, status, parent_ids where step 2 asks for them, and jobs for`,
