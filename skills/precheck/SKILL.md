@@ -135,6 +135,8 @@ Run it with a Bash `timeout` of 300000. It budgets itself 90 s of wall clock (`P
 - `local no-ci` → run **Job B-local**. Checklist: `Validation (local lanes — no CI)`.
 - `local NO-RUN <reason>` → run **Job B-local**. Checklist: `Validation (local lanes — CI NO-RUN: <reason>)`.
 
+On GitLab, `resolve` prefers the merge request's own pipeline: a merged-results pipeline bound to the head, else the newest MR pipeline for the head, else any other pipeline for the head (#1533). A branch push pipeline, which often runs only the light jobs, never stands in for the MR's.
+
 A `; shared host: …` suffix on a `local` line goes on the checklist as written. Book the host before running the lanes.
 
 `resolve` never starts a pipeline the repo has not declared, because a generic trigger can start publish or deploy jobs. It never leaves Job B waiting on a run that doesn't exist. The repo declares both under Toolchain in `.claude-project.md`, and both are optional:
