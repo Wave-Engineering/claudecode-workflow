@@ -148,6 +148,17 @@ file-conflict partitioning would — it never widens a group or adds an issue. T
 hard gate is enforced upstream at plan time by `/prepwaves`, so an intra-dep wave already arrives
 annotated `serialize` and never reaches the executor as `fan`.
 
+### The gate's commit status — `wave-trust-gate` (#1506)
+
+After the gate verdict, the Workflow records it on the commit it graded, the way `/precheck` records its pass (contract:
+`docs/precheck-status.md`). A **PASS** posts `wave-trust-gate` = `success` on the head CI graded, with the one-line description
+`<planId>-<waveId> PASS head=<sha8> signals=<names>`. A **HOLD** posts nothing, except that it replaces a `success` still
+marked on the promotion head by an earlier PASS with a failure. The sha, the state and the description are decided in code and
+handed to the node, the post is read back, and the node's report is graded in code. The status **never changes the
+verdict**: a post that fails is logged and recorded as `gate.status.posted = false`, and a reader that finds no status
+refuses, which is the safe direction. A moved head makes the mark stale by construction. It is evidence from the engine's
+gate node, not proof against another session that holds the forge token, exactly as `precheck` is not.
+
 ## Procedure
 
 1. **Resolve wave inputs.** Read the next pending wave for this Plan (`wave_next_pending`),

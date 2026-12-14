@@ -158,9 +158,9 @@ else:
         n = state["next"]; state["next"] = n + 1
         state["s"].setdefault(m.group(2), []).append({"id": n, "name": fields["name"], "status": fields["state"], "pipeline_id": fields.get("pipeline_id"), "description": fields.get("description")})
         save(); print("{}"); sys.exit(0)
-    m = re.fullmatch(r"projects/([^/]+)/repository/commits/([0-9a-f]{40})/statuses\?name=precheck&all=true&per_page=100", endpoint)
+    m = re.fullmatch(r"projects/([^/]+)/repository/commits/([0-9a-f]{40})/statuses\?name=(precheck|wave-trust-gate)&all=true&per_page=100", endpoint)
     if method == "GET" and m:
-        print(json.dumps([s for s in state["s"].get(m.group(2), []) if s["name"] == "precheck"])); sys.exit(0)
+        print(json.dumps([s for s in state["s"].get(m.group(2), []) if s["name"] == m.group(3)])); sys.exit(0)
 print("fake: unexpected call", tool, method, endpoint, file=sys.stderr)
 sys.exit(97)
 '''
@@ -650,3 +650,113 @@ def test_slug_override_needs_no_local_repo_or_object(world, tmp_path):
     r = _run(env, "get", str(elsewhere), foreign, PRECHECK_SLUG="Other/Repo", PRECHECK_PLATFORM="github")
     assert (r.returncode, r.stdout.strip()) == (0, "success"), r.stderr
     assert any("repos/Other/Repo/commits/" in " ".join(c) for c in _calls(tmp))
+
+
+# ── #1506: the second context, `wave-trust-gate`, and post-failure ──────────────────────────────
+
+
+GATE = {"PRECHECK_STATUS_CONTEXT": "wave-trust-gate"}
+
+
+@pytest.mark.parametrize("forge", ["github", "gitlab"])
+def test_gate_context_posts_and_reads_only_its_own_context(world, forge):
+    repo, env, shas, tmp = world
+    (_github if forge == "github" else _gitlab)(repo)
+    sha = shas[-1]
+    assert _run(env, "post", str(repo), sha, "#1 precheck ok").returncode == 0
+    # precheck's mark is there, the gate's is not
+    assert _run(env, "get", str(repo), sha).stdout.strip() == "success"
+    assert _run({**env, **GATE}, "get", str(repo), sha).stdout.strip() == "none"
+    r = _run({**env, **GATE}, "post", str(repo), sha, "P1-W2 PASS head=abc signals=ci")
+    assert r.returncode == 0, r.stderr
+    assert _run({**env, **GATE}, "get", str(repo), sha).stdout.strip() == "success"
+    assert _run(env, "get", str(repo), sha).stdout.strip() == "success"  # precheck untouched
+    state = json.loads((tmp / "state.json").read_text())["s"][sha]
+    key = "context" if forge == "github" else "name"
+    assert sorted(s[key] for s in state) == ["precheck", "wave-trust-gate"]
+
+
+@pytest.mark.parametrize("bad", ["Precheck", "wave-trust-gate ", "release", "../precheck", "x"])
+def test_unknown_context_exits_2_before_any_api_call(world, bad):
+    repo, env, shas, tmp = world
+    _github(repo)
+    r = _run({**env, "PRECHECK_STATUS_CONTEXT": bad}, "post", str(repo), shas[0], "x")
+    assert r.returncode == 2
+    assert "PRECHECK_STATUS_CONTEXT" in r.stderr
+    assert _calls(tmp) == []
+
+
+def test_empty_context_is_the_default(world):
+    repo, env, shas, _ = world
+    _github(repo)
+    assert _run({**env, "PRECHECK_STATUS_CONTEXT": ""}, "post", str(repo), shas[0], "x").returncode == 0
+    assert _run(env, "get", str(repo), shas[0]).stdout.strip() == "success"
+
+
+@pytest.mark.parametrize("forge", ["github", "gitlab"])
+def test_post_failure_replaces_a_success_and_reads_back_failure(world, forge):
+    repo, env, shas, tmp = world
+    (_github if forge == "github" else _gitlab)(repo)
+    sha = shas[-1]
+    assert _run(env, "post", str(repo), sha, "#1 precheck ok").returncode == 0
+    assert _run({**env, **GATE}, "post", str(repo), sha, "P1-W2 PASS head=abc").returncode == 0
+    r = _run({**env, **GATE}, "post-failure", str(repo), sha, "P1-W2 HOLD: ci")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == f"failed {sha}"
+    assert _run({**env, **GATE}, "get", str(repo), sha).stdout.strip() == "failure"
+    assert _run(env, "get", str(repo), sha).stdout.strip() == "success"  # precheck untouched
+
+
+@pytest.mark.parametrize("forge", ["github", "gitlab"])
+def test_post_failure_posts_nothing_when_there_is_no_success_to_replace(world, forge):
+    repo, env, shas, tmp = world
+    (_github if forge == "github" else _gitlab)(repo)
+    r = _run({**env, **GATE}, "post-failure", str(repo), shas[0], "P1-W2 HOLD: ci")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == f"nothing to replace {shas[0]} none"
+    assert not any("statuses" in c[-1] and "POST" in c for c in _calls(tmp) if "-X" in c), "no status is posted"
+    assert not (tmp / "state.json").exists() or json.loads((tmp / "state.json").read_text())["s"] == {}
+
+
+def test_post_failure_after_a_failure_posts_nothing_more(world):
+    repo, env, shas, tmp = world
+    _github(repo)
+    g = {**env, **GATE}
+    assert _run(g, "post", str(repo), shas[0], "PASS").returncode == 0
+    assert _run(g, "post-failure", str(repo), shas[0], "HOLD").returncode == 0
+    n = len(json.loads((tmp / "state.json").read_text())["s"][shas[0]])
+    r = _run(g, "post-failure", str(repo), shas[0], "HOLD again")
+    assert r.stdout.strip() == f"nothing to replace {shas[0]} failure"
+    assert len(json.loads((tmp / "state.json").read_text())["s"][shas[0]]) == n
+
+
+@pytest.mark.parametrize("context", [{}, {"PRECHECK_STATUS_CONTEXT": "precheck"}])
+def test_post_failure_is_refused_for_the_precheck_context(world, context):
+    repo, env, shas, tmp = world
+    _github(repo)
+    assert _run(env, "post", str(repo), shas[0], "ok").returncode == 0
+    r = _run({**env, **context}, "post-failure", str(repo), shas[0], "x")
+    assert r.returncode == 2
+    assert "wave-trust-gate" in r.stderr
+    assert _run(env, "get", str(repo), shas[0]).stdout.strip() == "success", "precheck's mark is never replaced this way"
+
+
+def test_post_failure_that_does_not_read_back_failure_exits_3(world):
+    repo, env, shas, _ = world
+    _github(repo)
+    g = {**env, **GATE}
+    assert _run(g, "post", str(repo), shas[0], "PASS").returncode == 0
+    r = _run(g, "post-failure", str(repo), shas[0], "HOLD", FAKE_DROP_POST="1")
+    assert r.returncode == 3
+    assert "not failure" in r.stderr
+
+
+def test_post_failure_api_failure_says_the_success_still_stands(world):
+    repo, env, shas, _ = world
+    _gitlab(repo)
+    g = {**env, **GATE}
+    assert _run(g, "post", str(repo), shas[0], "PASS").returncode == 0
+    r = _run(g, "post-failure", str(repo), shas[0], "HOLD", FAKE_FAILED_POST_FAILS="9")
+    assert r.returncode == 3
+    assert "STILL STANDS" in r.stderr
+    assert _run(g, "get", str(repo), shas[0]).stdout.strip() == "success"

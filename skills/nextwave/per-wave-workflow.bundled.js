@@ -1366,6 +1366,96 @@ function bindFullPipelineToGradedHead(signals) {
   })
 }
 
+// ── The gate's own commit status (#1506): `wave-trust-gate` on the head it graded ─────────────
+// A gate PASS leaves no trace a reader can check against a commit. After the verdict, the engine
+// records it the way /precheck records its pass: a commit status on the SHA, so a push moves the head
+// and the mark goes stale by itself. The producer is `precheck-status.sh` under
+// PRECHECK_STATUS_CONTEXT=wave-trust-gate (docs/precheck-status.md); it reads the post back. The sha,
+// the state and the description are decided HERE, in code, and handed to the node; the node cannot
+// choose any of them, and waveGateStatusVerdict() checks what it reports against them. This is
+// evidence from the engine's gate node, not proof against another session holding the forge token:
+// `precheck` has the same limit. It never changes the gate's verdict: a post that fails is reported.
+const WAVE_GATE_STATUS_CONTEXT = 'wave-trust-gate'
+const WAVE_GATE_STATUS_EVIDENCE = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['sha', 'state', 'exit'],
+  properties: {
+    sha: { type: 'string' }, // the sha the status was put on, or read, as the script printed it
+    state: { type: 'string' }, // the read-back state on that sha: success | failure | pending | none
+    exit: { type: 'integer' }, // the exit code of the post (or post-failure) command, as printed
+    output: { type: 'string' }, // the last line(s) the post command printed, copied
+  },
+}
+
+// One line, at most 140 characters, and safe inside single quotes: the id parts come from launch args.
+const statusSafe = (s) => String(s ?? '').replace(/[^A-Za-z0-9 ._:,=#/-]/g, '_')
+function waveGateStatusDescription({ planId, waveId, verdict, head, signals }) {
+  const id = `${planId ? `${statusSafe(planId)}-` : ''}${statusSafe(waveId)}`
+  const names = (Array.isArray(signals) ? signals : []).map((n) => statusSafe(n)).filter(Boolean)
+  const text = verdict === 'PASS'
+    ? `${id} PASS head=${String(head).slice(0, 8)} signals=${names.join(',')}`
+    : `${id} HOLD: ${names.join(',')}`
+  return text.slice(0, 140)
+}
+
+function waveGateStatusPrompt({ verdict, waveId, targetRepo, targetRepoDir, prNumber, head, description }) {
+  const dir = targetRepoDir
+  const env = `PRECHECK_STATUS_CONTEXT=${WAVE_GATE_STATUS_CONTEXT}`
+  const find = [
+    `   STATUS=""; for cand in "$(command -v precheck-status.sh 2>/dev/null)" "${dir}/.claude/bin/precheck-status.sh" "${dir}/scripts/precheck-status.sh"; do`,
+    `     [ -n "$cand" ] && [ -x "$cand" ] && { STATUS="$cand"; break; }; done`,
+    `   If STATUS is empty the kit is not installed: return sha "", state "none", exit 127 and output "precheck-status.sh not found". Do nothing else.`,
+  ]
+  if (verdict === 'PASS') {
+    return [
+      `Wave ${waveId} of ${targetRepo}: the trust gate PASSED. Record that on the commit it graded. You run commands and report`,
+      `what they print: the sha, the state and the description are fixed below, so change none of them, post to no other sha,`,
+      `use no other context, and do not decide anything.`,
+      ``,
+      `1. Find the status tool:`,
+      ...find,
+      `2. Post: ${env} "$STATUS" post "${dir}" ${head} '${description}'`,
+      `   Report its exit code as exit and its last printed line as output.`,
+      `3. Read it back: ${env} "$STATUS" get "${dir}" ${head}`,
+      `   Report the printed word (success, failure, pending or none) as state, and ${head} as sha.`,
+      `Return sha, state, exit, output. Report what you READ; a missing fact is reported, never filled in.`,
+    ].join('\n')
+  }
+  const pr = prNumber != null ? `PR #${prNumber}` : `the open promotion PR/MR`
+  return [
+    `Wave ${waveId} of ${targetRepo}: the trust gate HELD. If an earlier PASS is still marked on this wave's promotion head, it must`,
+    `not stand. You run commands and report what they print: the description is fixed below, change nothing, use no other`,
+    `context, and do not decide anything.`,
+    ``,
+    `1. Find the status tool:`,
+    ...find,
+    `2. The head of ${pr}, read NOW (report it as sha, exactly as read):`,
+    ...headReadLines({ targetRepo, prNumber, field: 'sha' }).slice(1).map((l) => `   ${l}`),
+    `3. Supersede an earlier success, if there is one: ${env} "$STATUS" post-failure "${dir}" <that sha> '${description}'`,
+    `   Report its exit code as exit and its last printed line as output. "nothing to replace" is a normal answer.`,
+    `4. Read it back: ${env} "$STATUS" get "${dir}" <that sha>. Report the printed word as state.`,
+    `Return sha, state, exit, output. Report what you READ; a missing fact is reported, never filled in.`,
+  ].join('\n')
+}
+
+// Grades what the node reported against what the gate told it. Never alters the gate's verdict: the
+// caller logs the result and records it on the gate. PASS needs the graded head posted and read back as
+// `success`; a HOLD needs no `success` standing on the head the node read.
+function waveGateStatusVerdict(ev, { verdict, head }) {
+  const out = ev?.output ? ` | ${String(ev.output).slice(0, 160)}` : ''
+  const no = (detail) => ({ posted: false, detail: `${detail}${out}` })
+  if (!ev || ev.exit !== 0) return no(`the status command exited ${ev?.exit ?? 'with no answer'}`)
+  if (verdict === 'PASS') {
+    if (ev.sha !== head) return no(`the status was reported for ${String(ev.sha).slice(0, 8) || 'no sha'}, not the graded head ${String(head).slice(0, 8)}`)
+    if (ev.state !== 'success') return no(`${WAVE_GATE_STATUS_CONTEXT} reads back '${ev.state}' on ${head.slice(0, 8)}, not success`)
+    return { posted: true, detail: `${WAVE_GATE_STATUS_CONTEXT}=success on ${head.slice(0, 8)}` }
+  }
+  if (!isMergeSha(ev.sha)) return no('the promotion head was not read, so no earlier PASS could be checked')
+  if (ev.state === 'success') return no(`a ${WAVE_GATE_STATUS_CONTEXT} success STILL STANDS on ${ev.sha.slice(0, 8)} although the gate HELD`)
+  return { posted: true, detail: `no ${WAVE_GATE_STATUS_CONTEXT} success stands on ${ev.sha.slice(0, 8)} (${ev.state})` }
+}
+
 // ── Flight CI (#1356, triage #39): a flight lands on the kahuna only green on its own head ─────
 // Prime(reconcile) used to open and merge each flight PR with no CI condition at all, so a flight
 // whose check-runs had all failed (a billing failure) squash-merged into the kahuna, while a sibling
@@ -3171,6 +3261,38 @@ if (!halt && pending.size === 0) {
       ? `${halt} — exited before dispatching any group this run${groupsRunBase > 0 ? ` (resumed groupsRun=${groupsRunBase}, maxGroups=${MAX_GROUPS})` : ''}`
       : halt || 'loop did not reach clean success',
   }
+}
+
+// #1506: record the verdict on the commit it graded, as a `wave-trust-gate` commit status (the way /precheck
+// records its pass). A PASS marks the head CI graded; a HOLD supersedes an earlier PASS still marked on the
+// promotion head. A gate that graded nothing (open-pr failed, SKIPPED) marks nothing. The sha, the state and
+// the description are decided here and handed to the node; the node's report is graded in code. This NEVER
+// changes the verdict: a post that fails is logged and recorded on the gate, and a reader that finds no
+// status refuses, which is the safe direction.
+if ((gate.verdict === 'PASS' || gate.verdict === 'HOLD') && Array.isArray(gate.signals) && gate.signals.length > 0) {
+  const statusHead = gate.verdict === 'PASS' ? gate.gradedHead : null
+  let status
+  if (gate.verdict === 'PASS' && !isMergeSha(statusHead)) {
+    status = { posted: false, detail: 'the gate PASSed with no graded head, so there is no commit to mark' }
+  } else {
+    const names = (gate.verdict === 'PASS' ? gate.signals : gate.failing ?? []).map((s) => s.signal)
+    status = await agent(
+      waveGateStatusPrompt({
+        verdict: gate.verdict,
+        waveId: WAVE_ID,
+        targetRepo: TARGET_REPO,
+        targetRepoDir: TARGET_REPO_DIR,
+        prNumber: promotionPrNumber,
+        head: statusHead,
+        description: waveGateStatusDescription({ planId: PLAN_ID, waveId: WAVE_ID, verdict: gate.verdict, head: statusHead, signals: names }),
+      }),
+      { label: 'gate:status', phase: 'Trust gate', schema: WAVE_GATE_STATUS_EVIDENCE, agentType: 'general-purpose' },
+    )
+      .then((ev) => waveGateStatusVerdict(ev, { verdict: gate.verdict, head: statusHead }))
+      .catch((e) => ({ posted: false, detail: `the status node errored: ${e?.message || e}` }))
+  }
+  log(`[#1506] wave-trust-gate status (${gate.verdict}): ${status.posted ? 'ok' : 'NOT recorded'} — ${status.detail}`)
+  gate = { ...gate, status }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

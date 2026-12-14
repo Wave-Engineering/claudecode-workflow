@@ -31,6 +31,18 @@
 set -euo pipefail
 
 CONTEXT="precheck"
+# #1506: the wave engine's trust gate records its PASS the same way, as a second context on the same
+# head. An allowlist, not a free name: a typo or a stray value must never move precheck's own mark,
+# and the only other context the kit writes is `wave-trust-gate` (docs/precheck-status.md).
+if [[ -n "${PRECHECK_STATUS_CONTEXT:-}" ]]; then
+	case "$PRECHECK_STATUS_CONTEXT" in
+	precheck | wave-trust-gate) CONTEXT="$PRECHECK_STATUS_CONTEXT" ;;
+	*)
+		echo "PRECHECK_STATUS_CONTEXT must be 'precheck' or 'wave-trust-gate' (got '$PRECHECK_STATUS_CONTEXT')" >&2
+		exit 2
+		;;
+	esac
+fi
 
 usage() {
 	cat <<'EOF'
@@ -40,6 +52,10 @@ Commands:
   post <repo_root> <sha> <description>
             Post `precheck` = success on <sha>, then read it back. The SHA must
             already be pushed. Description: one line, cut to 140 characters.
+  post-failure <repo_root> <sha> <description>
+            Only with PRECHECK_STATUS_CONTEXT=wave-trust-gate. When <sha> reads `success`
+            on that context, replace it with a failure and read it back; otherwise post
+            nothing. How a later gate HOLD at the same head supersedes an earlier PASS.
   get <repo_root> <sha>
             Print the `precheck` state on <sha>: success | pending | failure | none.
   last-success <repo_root> <base>
@@ -60,6 +76,8 @@ Commands:
 
 Exit: 0 ok; 2 usage or not a repo / unknown platform; 3 the platform API failed;
 4 mark-ready refused (no pass on the head).
+PRECHECK_STATUS_CONTEXT=precheck|wave-trust-gate picks the status context (default
+precheck); any other value exits 2 before anything runs.
 Platform and repository come from origin's URL (github / gitlab in the host).
 Overrides, for a repository other than <repo_root>'s origin (`gh -R`, `glab -R`):
 PRECHECK_SLUG=owner/repo (or group/sub/proj), PRECHECK_PLATFORM=github|gitlab,
@@ -293,6 +311,58 @@ post)
 		done
 	fi
 	echo "success $sha"
+	;;
+
+post-failure)
+	# #1506: a later gate HOLD at the SAME head must not leave an earlier PASS standing. It replaces a
+	# `success` on the wave-trust-gate context with a failure, and posts nothing in any other case
+	# (no status, pending, or already a failure): a HOLD with nothing to supersede leaves no mark, and
+	# on GitLab a bare post is never made without need (header: the external-pipeline hazard).
+	[[ "$CONTEXT" == wave-trust-gate ]] || {
+		echo "post-failure is only for PRECHECK_STATUS_CONTEXT=wave-trust-gate" >&2
+		exit 2
+	}
+	sha="${3:-}"
+	desc="${4:-}"
+	[[ -n "$sha" && -n "$desc" ]] || {
+		usage >&2
+		exit 2
+	}
+	sha="$(git -C "$repo" rev-parse --verify --quiet "$sha^{commit}")" || {
+		echo "not a commit: $3" >&2
+		exit 2
+	}
+	desc="$(printf '%s' "$desc" | tr '\n\r' '  ' | cut -c1-140)"
+	cur="$(get_state "$sha")"
+	if [[ "$cur" != success ]]; then
+		echo "nothing to replace $sha $cur"
+		exit 0
+	fi
+	for try in 1 2 3; do
+		case "$platform" in
+		github)
+			gh api -X POST "repos/$slug/statuses/$sha" -f state=failure -f context="$CONTEXT" \
+				-f description="$desc" </dev/null >/dev/null 2>&1 && break
+			;;
+		gitlab)
+			gl_api -X POST "projects/$enc/statuses/$sha" -f state=failed -f name="$CONTEXT" \
+				-f description="$desc" >/dev/null && break
+			;;
+		esac
+		if ((try == 3)); then
+			echo "precheck-status: $platform API call failed: post the failed $CONTEXT status on $sha, 3 tries." >&2
+			echo "The earlier success on $sha STILL STANDS. It is not current, and it must be replaced." >&2
+			exit 3
+		fi
+		sleep "${PRECHECK_HP_STEP_SEC:-5}"
+	done
+	# Verify the post-state, not the response code.
+	state="$(get_state "$sha")"
+	if [[ "$state" != failure ]]; then
+		echo "posted, but $sha reads back '$state', not failure" >&2
+		exit 3
+	fi
+	echo "failed $sha"
 	;;
 
 get)
