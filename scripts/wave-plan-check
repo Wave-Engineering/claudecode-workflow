@@ -8,7 +8,7 @@ make a multi-repo issue set executable, and prints the exact launch args per
 wave so they can be copied rather than retyped.
 
 Usage:
-    wave-plan-check <plan.json> --workspace <file> [--verify-clones] [--launch-args]
+    wave-plan-check <plan.json> --workspace <file> [--verify-clones] [--launch-args] [--plan-repo <slug>]
 
 --workspace is a markdown table (columns: slug, clone path, forge, protected
 branch) or a JSON list of objects with those four keys.
@@ -220,7 +220,7 @@ def _origin_slug(url: str) -> str:
     return path[:-4] if path.endswith(".git") else path
 
 
-def check(plan: dict, workspace: dict[str, dict], verify_clones: bool, launch_args: bool):
+def check(plan: dict, workspace: dict[str, dict], verify_clones: bool, launch_args: bool, plan_repo: str | None = None):
     fails: list[str] = []
     warns: list[str] = []
     placed: dict[tuple[str, int], tuple[int, str]] = {}  # (repo, n) -> (order, wave id)
@@ -293,15 +293,20 @@ def check(plan: dict, workspace: dict[str, dict], verify_clones: bool, launch_ar
     for repo in used:
         if repo not in workspace:
             fails.append(f"FAIL no-clone: repo {repo} is in the plan but has no WORKSPACE row")
-    for slug in sorted(set(workspace) - set(used)):
+    if plan_repo and plan_repo not in workspace:
+        fails.append(f"FAIL plan-repo: --plan-repo {plan_repo} has no WORKSPACE row")
+    # The plan repo is where the dev agent's session starts. It may own no wave, so it is
+    # checked as well as the repos the waves use, and is not an "extra" row.
+    checked = sorted(set(used) | ({plan_repo} if plan_repo and plan_repo in workspace else set()))
+    for slug in sorted(set(workspace) - set(checked)):
         warns.append(f"WARN workspace-extra: WORKSPACE row {slug} is used by no wave")
 
-    rows = [workspace[r] for r in used if r in workspace]
+    rows = [workspace[r] for r in checked if r in workspace]
     forges = sorted({row.get("forge", "") for row in rows})
     if len(forges) > 1:
         fails.append(f"FAIL forge-mixed: the plan's repos span forges ({', '.join(forges)}); one forge per set")
 
-    for repo in used:
+    for repo in checked:
         row = workspace.get(repo)
         if row is None:
             continue
@@ -382,6 +387,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("plan", help="plan JSON, as given to `wave-status init`")
     parser.add_argument("--workspace", required=True, help="markdown table or JSON list: slug, clone path, forge, protected branch")
     parser.add_argument("--verify-clones", action="store_true", help="check each clone exists and its origin names the slug")
+    parser.add_argument("--plan-repo", metavar="SLUG", help="the repo the dev agent's session starts in; its WORKSPACE row is verified too, even if no wave uses it")
     parser.add_argument("--launch-args", action="store_true", help="after a pass, print one JSON launch-args object per wave")
     try:
         args = parser.parse_args(argv)
@@ -390,7 +396,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         plan = load_plan(Path(args.plan))
         workspace = load_workspace(Path(args.workspace))
-        fails, warns, lines, n_waves, n_repos = check(plan, workspace, args.verify_clones, args.launch_args)
+        fails, warns, lines, n_waves, n_repos = check(plan, workspace, args.verify_clones, args.launch_args, args.plan_repo)
     except InputError as exc:
         print(f"wave-plan-check: {exc}", file=sys.stderr)
         return 2
