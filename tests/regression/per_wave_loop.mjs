@@ -709,6 +709,18 @@ await check('ciWaitSec 1800 → the gate:ci prompt waits 1800s, nothing logged',
   assert.deepEqual(budgetLog(run), [])
 })
 
+await check('#1527: ciWaitSec reaches the full-pipeline prompt, which waits that long; without fullPipeline there is no such call', async () => {
+  const FP = { jobs: ['unit', 'integration'], trigger: 'push to kahuna' }
+  const withFp = await runPerWave({ args: { ...BUDGET_ARGS, ciWaitSec: 2400, fullPipeline: FP } })
+  const call = withFp.calls.find((c) => c.label === 'gate:full-pipeline')
+  assert.ok(call, 'the full-pipeline agent ran')
+  assert.match(call.prompt.replace(/\s+/g, ' '), /3b\. WAIT for runs still in progress \(#1527\), for at most 2400 seconds/)
+  const dflt = await runPerWave({ args: { ...BUDGET_ARGS, fullPipeline: FP } })
+  assert.match(dflt.calls.find((c) => c.label === 'gate:full-pipeline').prompt.replace(/\s+/g, ' '), /at most 420 seconds/)
+  const none = await runPerWave({ args: { ...BUDGET_ARGS, ciWaitSec: 2400 } })
+  assert.ok(!none.calls.some((c) => c.label === 'gate:full-pipeline'), 'no fullPipeline arg: no full-pipeline agent')
+})
+
 await check('no ciWaitSec → the gate:ci prompt waits 420s, nothing logged', async () => {
   const run = await runPerWave({ args: BUDGET_ARGS })
   assert.match(ciPrompt(run), /timeout_sec=420 \+ poll_interval_sec=15/)

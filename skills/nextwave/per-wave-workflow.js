@@ -1271,7 +1271,7 @@ if (!halt && pending.size === 0) {
       ...(FULL_PIPELINE === null ? [] : [() => (fullPipelineSpecError(FULL_PIPELINE) !== null
         ? Promise.resolve(fullPipelineVerdict(null, FULL_PIPELINE))
         : agent(
-          fullPipelinePrompt({ waveId: WAVE_ID, kahunaBranch: KAHUNA_BRANCH, integrationBase: INTEGRATION_BASE, targetRepo: TARGET_REPO, prNumber: promotionPrNumber, jobs: FULL_PIPELINE.jobs.map((j) => j.trim()) }),
+          fullPipelinePrompt({ waveId: WAVE_ID, kahunaBranch: KAHUNA_BRANCH, integrationBase: INTEGRATION_BASE, targetRepo: TARGET_REPO, prNumber: promotionPrNumber, jobs: FULL_PIPELINE.jobs.map((j) => j.trim()), ciWaitSec: CI_WAIT_SEC }),
           { label: 'gate:full-pipeline', phase: 'Trust gate', schema: FULL_PIPELINE_EVIDENCE, agentType: 'general-purpose' },
         ).then((ev) => fullPipelineVerdict(ev, FULL_PIPELINE))
       ).catch((e) => conservativeFail('full-pipeline', e))]),
