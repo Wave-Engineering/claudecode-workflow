@@ -200,6 +200,12 @@ annotated `serialize` and never reaches the executor as `fan`.
      disposition is updated to `promoted` in wave-status — that durable record is what
      `/wavemachine`'s interactive branch reads (`waveDisposition`) to advance, so it never
      advances on the operator's word alone. (`/wavemachine` owns this branch in a campaign.)
+     **Closing the wave's issues is part of landing it (#1497).** An interactive standalone wave
+     does not platform-close an issue when its flight merges into the kahuna branch, because the
+     promotion may still be rejected. Whoever lands the promotion MR/PR closes the issues: put a
+     closing keyword in its body (`Closes <owner>/<repo>#N`; the body `wave_finalize` writes lists
+     `Issue #N` lines and may carry no closing keyword, so check it), or close each by qualified
+     ref after the merge, then read each issue back to confirm it closed.
    - `{ gate:'HOLD' }` / `{ gate:'SKIPPED' }` (always `integrated:false`) ⇒ a trust signal failed
      or the flight loop hit a HOLD exit before the gate; surface the failing signals / halt reason.
 

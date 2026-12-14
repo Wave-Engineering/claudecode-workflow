@@ -28,6 +28,7 @@ WORKSPACE_ROWS = [
 
 VALID_PLAN: dict = {
     "plan_id": "feat-7",
+    "project": PROVIDER,
     "repo": PROVIDER,
     "phases": [
         {
@@ -98,6 +99,25 @@ def test_rule_unqualified(tmp_path: Path) -> None:
     out = run(tmp_path, plan)
     assert out.returncode == 1
     assert "FAIL unqualified: wave wave-1 issue 11" in out.stdout
+
+
+def test_rule_no_project_missing(tmp_path: Path) -> None:
+    plan = _plan()
+    del plan["project"]
+    out = run(tmp_path, plan)
+    assert out.returncode == 1
+    assert "FAIL no-project" in out.stdout
+    # it is the only finding: nothing else about this plan is wrong
+    assert out.stdout.count("FAIL") == 1
+
+
+@pytest.mark.parametrize("bad", ["", "   ", 5, None, ["acme/provider"]])
+def test_rule_no_project_bad_value(tmp_path: Path, bad) -> None:
+    plan = _plan()
+    plan["project"] = bad
+    out = run(tmp_path, plan)
+    assert out.returncode == 1
+    assert "FAIL no-project" in out.stdout
 
 
 def test_rule_straddle(tmp_path: Path) -> None:

@@ -496,7 +496,9 @@ async function persistIteration(state) {
   await agent(
     // #1046/#1052: inCampaign moves the PLATFORM issue-close to the campaign's release node (the
     // work is not delivered until trunk is written); durable engine state is still recorded here.
-    persistIterationPrompt({ waveId: WAVE_ID, targetRepo: TARGET_REPO, kahunaBranch: KAHUNA_BRANCH, newlyMerged, blob, path, inCampaign: IN_CAMPAIGN, integrationBase: INTEGRATION_BASE }),
+    // #1497: an interactive standalone wave defers it too: a person routes the promotion, so the
+    // flight's merge into the kahuna branch is not the delivery.
+    persistIterationPrompt({ waveId: WAVE_ID, targetRepo: TARGET_REPO, kahunaBranch: KAHUNA_BRANCH, newlyMerged, blob, path, inCampaign: IN_CAMPAIGN, deferPlatformClose: IN_CAMPAIGN || MODE === 'interactive', integrationBase: INTEGRATION_BASE }),
     {
       label: `persist:${state.groupsRun}`,
       phase: 'Flight loop',
