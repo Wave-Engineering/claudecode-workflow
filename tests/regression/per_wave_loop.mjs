@@ -293,6 +293,21 @@ await check('#1521: setupWorktreesPrompt with no rework issues is byte-identical
   assert.ok(/issue #32:\n\s+git -C \S+ fetch/.test(one) && !/issue #31:\n\s+git -C \S+ fetch/.test(one))
 })
 
+await check('#1521: a rework that returns the post-merge head (no fix applied) is a no-op, not progress', async () => {
+  const M = '3'.repeat(40)
+  const scenario = (head) => reworkScenario({ status: 'implemented', head_sha: head }, { merged: [31], needs_rework: [] }) // fresh counter per run
+  const run = await runPerWave({ args: RETRY_ARGS, responder: withWorktreeAnswer(scenario(M), { worktrees: {}, heads: { 31: M } }) })
+  assertHalted(run, 'rework-noop:#31')
+  assert.ok(run.result.haltReason.includes('after the kahuna merge'), run.result.haltReason)
+  // without the head reported, the same return is a new head and goes on to reconcile
+  const unreported = await runPerWave({ args: RETRY_ARGS, responder: scenario(M) })
+  assert.ok(!String(unreported.result.haltReason || '').startsWith('rework-noop'), 'no reported merge head: not a no-op')
+  // a head past the merge head (a real fix on top of the merge) is progress
+  const fixed = await runPerWave({ args: RETRY_ARGS, responder: withWorktreeAnswer(scenario(H2), { worktrees: {}, heads: { 31: M } }) })
+  assert.ok(!String(fixed.result.haltReason || '').startsWith('rework-noop'), 'a head past the merge head is progress')
+  assert.ok(wtPrompts(fixed.calls)[1].includes('"heads"') && wtPrompts(fixed.calls)[1].includes('MERGE_HEAD'), 'the setup prompt asks for heads and guards a dirty tree')
+})
+
 await check('#1521: a malformed conflicts answer is ignored, never a throw', async () => {
   const inner = reworkScenario({ status: 'implemented', head_sha: H2 }, { merged: [31], needs_rework: [] })
   for (const bad of [{ worktrees: {}, conflicts: { 31: 'src/a.py' } }, { worktrees: {}, conflicts: { 31: [] } }, { worktrees: {}, conflicts: null }]) {

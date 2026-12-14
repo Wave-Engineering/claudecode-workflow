@@ -345,6 +345,7 @@ const WORKTREES = {
   properties: {
     worktrees: { type: 'object', additionalProperties: { type: 'string' } }, // { "<issue>": "<absPath>" }
     conflicts: { type: 'object', additionalProperties: { type: 'array', items: { type: 'string' } } }, // #1521: { "<issue>": [files] } a rework's kahuna merge hit
+    heads: { type: 'object', additionalProperties: { type: 'string' } }, // #1521: { "<issue>": "<sha>" } a rework branch's HEAD after the merge
     notes: { type: 'string' },
   },
 }
@@ -622,6 +623,11 @@ async function setupWorktrees(group) {
     const files = res?.conflicts?.[String(n)] ?? res?.conflicts?.[n]
     if (Array.isArray(files) && files.length) reworkConflicts[Number(n)] = files.map(String)
     else delete reworkConflicts[Number(n)]
+    // The merge moves the branch head. A worker that applies no fix returns THAT head, not the one reconcile
+    // rejected, so isNoopRework needs it too (else a do-nothing rework would look like progress).
+    const head = res?.heads?.[String(n)] ?? res?.heads?.[n]
+    if (typeof head === 'string' && SHA_RE.test(head)) reworkBaseHead[Number(n)] = head
+    else delete reworkBaseHead[Number(n)]
   }
   const map = {}
   for (const n of group) map[n] = got[String(n)] || got[n] || wtPathFor(TARGET_REPO_DIR, WAVE_ID, n) // canonical fallback
@@ -956,6 +962,7 @@ let lastRework = []
 // #1213: per issue, why reconcile last sent it back and the head it rejected. The rework flight is
 // dispatched with it, and it is persisted, because lastRework (the planner's view) lives only in memory.
 const reworkConflicts = {} // #1521: issue → files its kahuna merge conflicted in (set by setupWorktrees, read by workerPrompt)
+const reworkBaseHead = {} // #1521: issue → the rework branch's head AFTER the kahuna merge (a worker that changes nothing returns it)
 const reworkCtx = Object.fromEntries(Object.entries(seed.reworkContext || {}).map(([k, v]) => [Number(k), v]))
 const flightHead = {} // issue → the head its latest flight returned (SHA-shaped values only)
 const sameHead = (a, b) => {
@@ -968,13 +975,14 @@ const sameHead = (a, b) => {
 const isNoopRework = (w) => {
   const ctx = reworkCtx[Number(w.issue)]
   if (!ctx) return false
-  return w.status === 'already-present' || w.status === 'rework_not_applied' || sameHead(w.head_sha, ctx.head)
+  return w.status === 'already-present' || w.status === 'rework_not_applied' || sameHead(w.head_sha, ctx.head) || sameHead(w.head_sha, reworkBaseHead[Number(w.issue)])
 }
 const noopWhy = (w) => {
   if (w.status === 'rework_not_applied') return w.not_applied_reason || 'rework_not_applied, no reason given'
   const ctx = reworkCtx[Number(w.issue)]
   // "unchanged" only when it is: an already-present at a NEW head did commit something, and says so.
   if (sameHead(w.head_sha, ctx?.head)) return `${w.status === 'implemented' ? '' : `${w.status}, `}head ${ctx.head.slice(0, 7)} unchanged`
+  if (sameHead(w.head_sha, reworkBaseHead[Number(w.issue)])) return `${w.status === 'implemented' ? '' : `${w.status}, `}head ${w.head_sha.slice(0, 7)} is the rework branch after the kahuna merge: no fix on top of it`
   return SHA_RE.test(w.head_sha || '') ? `${w.status} at head ${w.head_sha.slice(0, 7)}` : `${w.status} with no new head`
 }
 // #1204: idleRounds counts consecutive no-progress rounds WITHIN ONE RUN. It is persisted for

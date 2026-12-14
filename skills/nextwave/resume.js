@@ -295,6 +295,8 @@ export function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahuna
               `      git -C ${p.path} fetch -q origin ${kahunaBranch}`,
               `      git -C ${p.path} merge --no-edit origin/${kahunaBranch}`,
             ]),
+          `  If a worktree has an unfinished merge (git -C <path> rev-parse -q --verify MERGE_HEAD succeeds) or uncommitted changes, do NOT`,
+          `  merge and do NOT discard anything: leave it as it is and say so in "notes" (a worker will find it).`,
           `  If a merge reports conflicts: first list the conflicted files (git -C <path> diff --name-only --diff-filter=U), then`,
           `  git -C <path> merge --abort so the branch is left exactly as it was, and report those files under "conflicts" for that`,
           `  issue. NEVER rebase, reset or force-push, and never push anything. A clean merge (or "Already up to date") needs no`,
@@ -307,7 +309,12 @@ export function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahuna
     ``,
     `Return: a "worktrees" object mapping each issue number (as a string key) to its ABSOLUTE worktree path,`,
     `e.g. ${JSON.stringify(Object.fromEntries(pairs.map((p) => [String(p.issue), p.path])))}.`,
-    ...(rework.length ? [`Also "conflicts": an object mapping the string issue number to its conflicted file list, ONLY for issues whose merge conflicted (omit it or leave it {} when none did).`] : []),
+    ...(rework.length
+      ? [
+          `Also "conflicts": an object mapping the string issue number to its conflicted file list, ONLY for issues whose merge conflicted (omit it or leave it {} when none did).`,
+          `Also "heads": for EACH rework issue [${rework.join(', ')}], its branch's full 40-hex HEAD after STEP 2 (git -C <path> rev-parse HEAD), whether or not the merge changed anything.`,
+        ]
+      : []),
   ].join('\n')
 }
 
