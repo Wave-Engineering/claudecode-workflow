@@ -21,8 +21,10 @@
 # THE DECLARATION IS READ FROM THE BASE BRANCH, NEVER THE WORKING TREE. An agent can edit a file in
 # its own checkout, so a declaration read there would let any agent declare its own grant. Only a
 # change merged to the base branch can add one, and a merge is the human-reviewed act this exception
-# does not touch. It is read from `origin/<base>` as the clone has it (no fetch here: a stale ref
-# can only lack a declaration, which is the safe direction).
+# does not touch. It is read from `origin/<base>` as the clone has it (no fetch here). A stale ref
+# can lack a declaration that was added, or still carry one that was removed; the caller fetches
+# `<base>` first (/precheck Step 5 does), and the grant check re-reads the standing grant itself.
+# The command must open the field: prose before the code span is not a declaration.
 #
 # THE DECLARED COMMAND MUST BE EXACTLY `oaw-factory grant check`. The declaration is a field in a
 # project file, so it must not be able to name an arbitrary program for this gate to execute.
@@ -85,7 +87,7 @@ cfg="$(git -C "$root" show "origin/$base:.claude-project.md" 2>/dev/null)" ||
 field="$(printf '%s\n' "$cfg" | sed -n 's/^[[:space:]]*[-*][[:space:]]*\*\*Grant check:\*\*[[:space:]]*//p' | head -n 1)"
 [[ -n "$field" ]] || not_granted "no Grant check is declared in .claude-project.md at origin/$base"
 # shellcheck disable=SC2016  # the backticks are literal markdown, not expansions
-declared="$(sed -n 's/^[^`]*`\([^`]*\)`.*/\1/p' <<<"$field")"
+declared="$(sed -n 's/^`\([^`]*\)`.*/\1/p' <<<"$field")"
 [[ "$declared" == "$DECLARED_CMD" ]] ||
 	not_granted "the declared Grant check is not exactly \`$DECLARED_CMD\`"
 

@@ -26,7 +26,7 @@ CONFIG_OK = "# Project\n\n## Toolchain\n- **Validation:** `make test`\n- **Grant
 
 FAKE = r"""#!/usr/bin/env python3
 import json, os, sys, time
-stdin = "" if sys.stdin.isatty() else sys.stdin.read()
+stdin = sys.stdin.read()
 with open(os.environ["FAKE_LOG"], "a") as f:
     f.write(json.dumps({"argv": sys.argv[1:], "stdin": stdin, "cwd": os.getcwd()}) + "\n")
 time.sleep(float(os.environ.get("FAKE_SLEEP", "0")))
@@ -47,6 +47,11 @@ def world(tmp_path: Path):
     fake = bin_dir / "oaw-factory"
     fake.write_text(FAKE)
     fake.chmod(0o755)
+    # A `timeout` shim that records the bound the gate asked for, then runs the real one.
+    real_timeout = subprocess.run(["bash", "-c", "command -v timeout"], check=True, capture_output=True, text=True).stdout.strip()
+    shim = bin_dir / "timeout"
+    shim.write_text(f'#!/usr/bin/env bash\nprintf "%s\\n" "$1" >> "{tmp_path}/timeouts.log"\nexec {real_timeout} "$@"\n')
+    shim.chmod(0o755)
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
@@ -70,10 +75,16 @@ def _run(repo: Path, env: dict, head: str, *, pr: str = PR, slug: str = SLUG, ba
     return subprocess.run(
         ["bash", str(GATE), "check", str(repo), slug, pr, head, base],
         env={**env, **extra},
+        input="caller-input-must-never-reach-the-check\n",
         capture_output=True,
         text=True,
         timeout=60,
     )
+
+
+def _timeouts(tmp: Path) -> list[str]:
+    log = tmp / "timeouts.log"
+    return log.read_text().split() if log.exists() else []
 
 
 def _calls(tmp: Path) -> list[dict]:
@@ -105,7 +116,7 @@ def test_the_command_gets_exactly_the_fixed_arguments_no_dry_run_no_stdin(world)
     (call,) = _calls(tmp)
     assert call["argv"] == ["grant", "check", "--repo", SLUG, "--pr", PR, "--head", head]
     assert "--dry-run" not in call["argv"]
-    assert call["stdin"] == "", "stdin is closed: the check can never wait on, or read, the caller's input"
+    assert call["stdin"] == "", "stdin is /dev/null: the check can never read the caller's input (_run feeds it a sentinel)"
     assert Path(call["cwd"]).resolve() == repo.resolve(), "run from the repository root, where the session's identity lives"
 
 
@@ -113,6 +124,14 @@ def test_declaration_may_carry_prose_after_the_code_span(world):
     repo, env, head, _ = world
     _declare_on_base(repo, "- **Grant check:** `oaw-factory grant check` (rule 4 reads the dispatch record)\n")
     assert _run(repo, env, head).returncode == 0
+
+
+def test_prose_before_the_code_span_is_not_a_declaration(world):
+    repo, env, head, tmp = world
+    _declare_on_base(repo, "- **Grant check:** disabled, formerly `oaw-factory grant check`\n")
+    r = _run(repo, env, head)
+    assert (r.returncode, _calls(tmp)) == (1, [])
+    assert "not exactly" in r.stdout
 
 
 # ── the declaration ─────────────────────────────────────────────────────────────────────────────
@@ -205,9 +224,17 @@ def test_a_timeout_is_not_granted(world):
 
 @pytest.mark.parametrize("value", ["", "0", "abc", "-5", "601", "99999", "1.5"])
 def test_a_bad_timeout_value_falls_back_to_the_default_and_never_removes_the_bound(world, value):
-    repo, env, head, _ = world
+    repo, env, head, tmp = world
     r = _run(repo, env, head, GRANT_CHECK_TIMEOUT_SEC=value)
     assert r.returncode == 0, r.stdout
+    assert _timeouts(tmp) == ["120"], "the bound actually applied is the default"
+
+
+@pytest.mark.parametrize("value", ["1", "600"])
+def test_a_valid_timeout_value_is_the_bound_applied(world, value):
+    repo, env, head, tmp = world
+    assert _run(repo, env, head, GRANT_CHECK_TIMEOUT_SEC=value).returncode == 0
+    assert _timeouts(tmp) == [value]
 
 
 # ── its answer ──────────────────────────────────────────────────────────────────────────────────
@@ -243,7 +270,6 @@ def test_an_exit_0_with_anything_but_exactly_the_granted_line_is_not_granted(wor
     r = _run(repo, env, head, FAKE_OUT=build(head))
     assert r.returncode == 1, f"{label}: {r.stdout}"
     assert r.stdout.startswith("not-granted "), label
-    assert "granted pr=" not in r.stdout.split("not-granted", 1)[0], "nothing before the verdict"
 
 
 def test_the_mismatch_reasons_name_what_differed(world):
