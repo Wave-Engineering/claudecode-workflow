@@ -1177,7 +1177,8 @@ function commutativityVerdict(raw) {
 // outside the plan repo got `no_artifacts` and the gate HELD. The seed step makes the plan state present
 // in the code clone first. Absent, or equal to targetRepoDir, the prompt is byte-identical to before.
 const sameDir = (a, b) => String(a).replace(/\/+$/, '') === String(b).replace(/\/+$/, '')
-function openPromotionPrPrompt({ waveId, kahunaBranch, integrationBase, targetRepo, targetRepoDir, planId, planRepoDir }) {
+function openPromotionPrPrompt({ waveId, kahunaBranch, integrationBase, targetRepo, targetRepoDir, planId, planRepoDir, issues = [] }) {
+  const closeIssues = [...new Set((Array.isArray(issues) ? issues : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b)
   const seed = planRepoDir && !sameDir(planRepoDir, targetRepoDir)
     ? [
         `0. SEED THE PLAN STATE (#1502). This wave runs in ${targetRepoDir}, but the wave plan lives in the plan`,
@@ -1196,11 +1197,14 @@ function openPromotionPrPrompt({ waveId, kahunaBranch, integrationBase, targetRe
     : []
   return [
     `You are the wave GATE PR-OPEN node for wave ${waveId} of ${targetRepo}. Open (idempotently) the`,
-    `${kahunaBranch}→${integrationBase} promotion PR/MR as a DRAFT, then return its number. This runs`,
-    `BEFORE the trust signals so the CI signal has a real merge-result pipeline to wait on [#5].`,
-    `Do NOT merge anything, do NOT mark the PR ready, do NOT run the gate — just open-or-find the draft PR.`,
+    `${kahunaBranch}→${integrationBase} promotion PR/MR (a DRAFT when you create it, see the draft rule in step 2), then`,
+    `return its number. This runs BEFORE the trust signals so the CI signal has a real merge-result pipeline to wait on [#5].`,
+    `Do NOT merge anything, do NOT mark the PR ready, do NOT run the gate — just open-or-find the promotion PR.`,
     ``,
     ...seed,
+    `0.5. Look first (#1535): BEFORE step 1, list the open PRs for this pair (sdlc-server pr_list with repo=${targetRepo},`,
+    `   head=${kahunaBranch}, base=${integrationBase}, state open) and note whether one EXISTS and, if so, its number and whether it is a`,
+    `   draft. That is how you tell, in step 2, a PR you created from one that was already there.`,
     `1. Open (or return the existing — idempotent) ${kahunaBranch}→${integrationBase} PR via sdlc-server`,
     `   wave_finalize(plan_id=${planId ?? '<the wave plan id>'}, kahuna_branch="${kahunaBranch}",`,
     `   target_branch="${integrationBase}", root="${targetRepoDir}"). The root is LOAD-BEARING (#699 finding`,
@@ -1209,9 +1213,33 @@ function openPromotionPrPrompt({ waveId, kahunaBranch, integrationBase, targetRe
     `   ${targetRepoDir}, NOT the session project. Without root it returns kahuna_branch_not_found even though`,
     `   the branch exists on the remote. If it STILL returns kahuna_branch_not_found or no_artifacts, STOP`,
     `   and return opened=false with the reason in notes (the gate will HOLD — do NOT fabricate a PR).`,
-    `2. Ensure the PR is a DRAFT (so a green CI cannot auto-merge it before the gate decides): if`,
-    `   wave_finalize did not create it as a draft, convert it (gh -R ${targetRepo} pr ready --undo <number>).`,
-    `   Re-running on an already-draft PR is a no-op.`,
+    `2. The draft rule (#1535). A DRAFT keeps a green CI from auto-merging the PR before the gate decides. Three cases:`,
+    `   a. YOU created it just now (step 0.5 found none): if it is not a draft, convert it`,
+    `      (gh -R ${targetRepo} pr ready --undo <number>). IF YOU CANNOT TELL whether it existed, treat it as case a and draft it.`,
+    `   b. It already existed (step 0.5 found it) and is a draft: nothing to do.`,
+    `   c. It already existed and is READY (an earlier gate run, or a person, readied it): LEAVE IT READY. Un-drafting it`,
+    `      only costs a person another ready step for no safety gain. The one exception: read whether auto-merge,`,
+    `      merge-when-pipeline-succeeds or a merge train/queue enrollment is set on it (GitHub: gh -R ${targetRepo} pr view <number>`,
+    `      --json autoMergeRequest; GitLab: glab api "projects/<url-encoded ${targetRepo}>/merge_requests/<iid>" and read`,
+    `      merge_when_pipeline_succeeds and auto_merge_enabled, and check the MR is not listed on the project's merge train).`,
+    `      If any is set, convert it to a draft (that is the very thing the draft rule guards against) and say so in notes.`,
+    `      If you cannot read them, treat it as set and draft it.`,
+    `   Never mark a PR ready yourself, and say in notes which case applied.`,
+    ...(closeIssues.length
+      ? [
+          ``,
+          `3. The body's Closes lines (#1537). This wave's issues are ${closeIssues.map((n) => `#${n}`).join(', ')} (all in ${targetRepo}).`,
+          `   Read the PR's body. For EACH issue above that has no closing line for it, append one line "Closes #<n>" per`,
+          `   missing issue to the END of the body, after a blank line. A line "Closes #<n>", "Fixes #<n>" or "Resolves #<n>"`,
+          `   (any case, outside a code block, the whole number: #1 is not #12) counts as present. Edit the BODY only, never the`,
+          `   title, the draft state or anything else. GitHub: gh -R ${targetRepo} pr edit <number> --body-file <file>.`,
+          `   GitLab: a REST description-only edit, glab api --method PUT "projects/<url-encoded ${targetRepo}>/merge_requests/<iid>"`,
+          `   --raw-field "description=$(cat <file>)" (never glab mr update: its porcelain can change the draft state, and the kit's`,
+          `   ready gate refuses it).`,
+          `   When every issue already has its line, do nothing: this step is idempotent on a re-run. Name the issues you added`,
+          `   in notes. If the edit FAILS, do not fail the PR-open: return opened as usual and put the failure in notes.`,
+        ]
+      : []),
     ``,
     `Return: opened (true only if a PR exists for the pair), pr_number (integer), pr_ref (URL/ref),`,
     `notes (1-2 sentences; on opened=false include the reason).`,
@@ -1411,12 +1439,16 @@ function fullPipelinePrompt({ waveId, kahunaBranch, integrationBase, targetRepo,
     `   is IN PROGRESS when its status is one of: created, pending, preparing, waiting_for_resource, scheduled, queued,`,
     `   in_progress, waiting, running. It is TERMINAL when it is success, failed, failure, canceled, cancelled, skipped,`,
     `   timed_out, neutral, action_required, stale or startup_failure, and it will not progress when it is manual: never`,
-    `   wait on a manual or a terminal run. If NO run for the head is in progress, skip this step. Otherwise sleep 30`,
+    `   wait on a manual or a terminal run. THE SAME WAIT applies when step 2 listed NO run for the head at all (#1536):`,
+    `   a pipeline appears a short while after a merge request is opened or a head is pushed, so an empty list so soon`,
+    `   after is not yet an answer. If NO run for the head is in progress AND at least one run for the head exists, skip`,
+    `   this step. Otherwise sleep 30`,
     `   seconds, then re-read steps 2 and 3 IN FULL (the run list, and ALL the jobs of EVERY run, since a new run may`,
-    `   have appeared and a run's jobs change as it goes), and repeat until no run for the head is in progress or the ${waitSec}s are`,
+    `   have appeared and a run's jobs change as it goes), and repeat until a run for the head exists and none is in progress, or the ${waitSec}s are`,
     `   spent. Count the time you actually slept. Report what your LAST read printed, never a status from an earlier`,
     `   read. If the budget ran out with a run still in progress, say so in notes ("waited ${waitSec}s; run #<id> still`,
-    `   <status>"): the gate then holds the wave on that run, which is correct. This wait is read-only: never start,`,
+    `   <status>"), and if it ran out with NO run for the head, say so too ("waited ${waitSec}s; no run for the head appeared"):`,
+    `   the gate then holds the wave, which is correct. This wait is read-only: never start,`,
     `   re-run, retry or cancel a pipeline, and never wait on anything but the runs for the head.`,
     `4. LAST, the head again, in case it moved while you read (after the final read of step 3b):`,
     ...head('head_sha_final'),
@@ -3458,7 +3490,7 @@ if (!halt && pending.size === 0) {
   // the gate has weighed all four signals. If the PR can't be opened (kahuna branch/artifacts
   // missing), the gate HOLDs — we cannot prove a wave we cannot even PR (conservative, §3.4).
   const prOpen = await teeAgent(
-    openPromotionPrPrompt({ waveId: WAVE_ID, kahunaBranch: KAHUNA_BRANCH, integrationBase: INTEGRATION_BASE, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR, planId: PLAN_ID, planRepoDir: PLAN_REPO_DIR }),
+    openPromotionPrPrompt({ waveId: WAVE_ID, kahunaBranch: KAHUNA_BRANCH, integrationBase: INTEGRATION_BASE, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR, planId: PLAN_ID, planRepoDir: PLAN_REPO_DIR, issues: ALL_ISSUES }),
     { label: 'gate:open-pr', phase: 'Trust gate', schema: OPEN_PR_RESULT, agentType: 'general-purpose' },
   ).catch((e) => {
     log(`[#5] open promotion PR soft-fail → gate HOLDs (no PR to verify): ${e?.message || e}`)
