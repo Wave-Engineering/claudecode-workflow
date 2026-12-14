@@ -86,31 +86,36 @@ check('a job is graded by exact name', fullPipelineVerdict(ev([{ ...green, jobs:
 check('a retried job that is still red anywhere in the run holds', fullPipelineVerdict(ev([{ ...green, jobs: [...jobs('success'), { name: 'static-gate', status: 'failed' }] }]), spec).passed === false)
 
 // ── #1515: a merged-results MR pipeline runs on a merge commit, never on the head ──
-// It binds to the head by merge-result.js's rule: exactly two parents, [target tip, head].
+// #1519, the SHARED RULE (the grant check applies the same one): a run counts for the head when its sha is
+// the head, or its ref is refs/merge-requests/<n>/merge or /train and its commit has exactly two parents with
+// the SECOND the head. No check on the first parent: this signal is not a freshness check.
 const TIP = 'd'.repeat(40)
 const MERGE = 'c'.repeat(40)
 const mr = { id: 20, sha: MERGE, ref: 'refs/merge-requests/7/merge', status: 'success', jobs: jobs('success'), parent_ids: [TIP, HEAD] }
-const evT = (runs, over = {}) => ev(runs, { target_sha: TIP, ...over })
+const evT = (runs, over = {}) => ev(runs, over)
 const bound = fullPipelineVerdict(evT([fast, mr]), spec)
-check('#1515: a merge-result run with parents [target tip, head] and every job green: PASS', bound.passed === true && bound.head === HEAD, bound.detail)
-check('#1515: the PASS names the run, the head and that it came through the merge commit', /#20/.test(bound.detail) && /aaaaaaaa/.test(bound.detail) && /merge commit cccccccc/.test(bound.detail) && /dddddddd/.test(bound.detail))
+check('#1515: a merge-result run with parents [x, head] and every job green: PASS', bound.passed === true && bound.head === HEAD, bound.detail)
+check('#1515: the PASS names the run, the head and that it came through a merge-ref commit', /#20/.test(bound.detail) && /aaaaaaaa/.test(bound.detail) && /merge-ref run/.test(bound.detail) && /cccccccc/.test(bound.detail))
+check('#1519: a /train run (first parent = the car ahead) with the head as second parent: PASS', fullPipelineVerdict(evT([{ ...mr, ref: 'refs/merge-requests/7/train', parent_ids: ['e'.repeat(40), HEAD] }]), spec).passed === true)
+check('#1519: the first parent is NOT checked: any first parent passes (no freshness requirement)', fullPipelineVerdict(evT([{ ...mr, parent_ids: [OTHER, HEAD] }]), spec).passed === true)
+check('#1519: no target_sha is requested, read or needed', !('target_sha' in (FULL_PIPELINE_EVIDENCE.properties)) && !/target_sha/.test(fullPipelinePrompt({ waveId: 'W1', kahunaBranch: 'k', integrationBase: 'release/0.0', targetRepo: 'acme/app', prNumber: 7, jobs: GATES })))
 check('#1515: the verdict still returns the HEAD (so the graded-head binding is unchanged)', bound.head === HEAD)
 const mrHolds = {
-  'the first parent is not the target tip (STALE)': [evT([{ ...mr, parent_ids: [OTHER, HEAD] }]), /STALE/],
   'the second parent is not the head': [evT([{ ...mr, parent_ids: [TIP, OTHER] }]), /no pipeline ran on the head/],
   'the parents are reversed': [evT([{ ...mr, parent_ids: [HEAD, TIP] }]), /no pipeline ran on the head/],
   'three parents': [evT([{ ...mr, parent_ids: [TIP, HEAD, OTHER] }]), /no pipeline ran on the head/],
   'one parent': [evT([{ ...mr, parent_ids: [HEAD] }]), /no pipeline ran on the head/],
   'no parent_ids at all': [evT([{ ...mr, parent_ids: undefined }]), /no pipeline ran on the head/],
   'a malformed parent': [evT([{ ...mr, parent_ids: [TIP, 'abc123'] }]), /no pipeline ran on the head/],
-  'a malformed first parent that equals a malformed target': [evT([{ ...mr, parent_ids: ['abc', HEAD] }], { target_sha: 'abc' }), /no pipeline ran on the head|target tip was not read/],
+  'a malformed first parent': [evT([{ ...mr, parent_ids: ['abc', HEAD] }]), /no pipeline ran on the head/],
   'a non-string parent': [evT([{ ...mr, parent_ids: [TIP, 123] }]), /no pipeline ran on the head/],
-  'a non-string FIRST parent beside the head (must HOLD, never throw in the STALE message)': [evT([{ ...mr, parent_ids: [123, HEAD] }]), /no pipeline ran on the head/],
+  'a non-string FIRST parent beside the head (must HOLD, never throw)': [evT([{ ...mr, parent_ids: [123, HEAD] }]), /no pipeline ran on the head/],
   'a branch ref (not a merge-result ref) with the right parents': [evT([{ ...mr, ref: 'refs/heads/kahuna/3-P1W2' }]), /no pipeline ran on the head/],
   'a detached MR head ref with the right parents': [evT([{ ...mr, ref: 'refs/merge-requests/7/head' }]), /no pipeline ran on the head/],
   'no ref with the right parents': [evT([{ ...mr, ref: null }]), /no pipeline ran on the head/],
-  'the target tip not read': [ev([mr]), /target tip was not read/],
-  'a malformed target tip': [evT([mr], { target_sha: 'abc' }), /target tip was not read/],
+  'an unreadable commit (a 404: reported with no parent_ids)': [evT([{ ...mr, parent_ids: null }]), /no pipeline ran on the head/],
+  'a ref that only looks like a merge ref': [evT([{ ...mr, ref: 'refs/merge-requests/7/merge/extra' }]), /no pipeline ran on the head/],
+  'a /train-looking branch': [evT([{ ...mr, ref: 'refs/heads/refs/merge-requests/7/train' }]), /no pipeline ran on the head/],
   'a named job missing from the merge-result run': [evT([{ ...mr, jobs: jobs('success', GATES.slice(0, 3)) }]), /lacks image-gate/],
   'a named job red in the merge-result run': [evT([{ ...mr, jobs: [...jobs('success', GATES.slice(0, 3)), { name: 'image-gate', status: 'failed' }] }]), /image-gate=failed/],
   'a named job skipped in the merge-result run': [evT([{ ...mr, jobs: [...jobs('success', GATES.slice(0, 3)), { name: 'image-gate', status: 'skipped' }] }]), /image-gate=skipped/],
@@ -119,19 +124,15 @@ for (const [name, [evidence, why]] of Object.entries(mrHolds)) {
   const v = fullPipelineVerdict(evidence, spec)
   check(`#1515: HOLD for a merge-result run with ${name}`, v.passed === false && why.test(v.detail) && /RUN_GATES:true/.test(v.detail), v.detail)
 }
-check('#1515: a STALE hold names both tips', /built on target bbbbbbbb, and the target is now dddddddd/.test(fullPipelineVerdict(mrHolds['the first parent is not the target tip (STALE)'][0], spec).detail))
 check('#1515: a newer bound run that is red beats an older green bound run', fullPipelineVerdict(evT([{ ...mr, id: 18 }, { ...mr, id: 22, status: 'failed', jobs: [...jobs('success', GATES.slice(0, 3)), { name: 'image-gate', status: 'failed' }] }]), spec).passed === false)
-check('#1515: an older stale run does not hide a bound green one', fullPipelineVerdict(evT([{ ...mr, id: 30, parent_ids: [OTHER, HEAD] }, mr]), spec).passed === true)
+check('#1515: an older run with a wrong second parent does not hide a bound green one', fullPipelineVerdict(evT([{ ...mr, id: 30, parent_ids: [TIP, OTHER] }, mr]), spec).passed === true)
 check('#1515: parent_ids on a run whose sha IS the head change nothing', fullPipelineVerdict(evT([{ ...green, parent_ids: [OTHER, OTHER] }]), spec).passed === true)
-check('#1515: a head-bound green run still passes with no target_sha at all (the old shape)', fullPipelineVerdict(ev([green]), spec).passed === true)
-check('#1515: the prompt asks for the MR pipelines, the commit parents and the target tip, last', (() => {
+check('#1515: a head-bound green run still passes (the old shape)', fullPipelineVerdict(ev([green]), spec).passed === true)
+check('#1515/#1519: the prompt asks for the MR pipelines and the commit parents, and for an unreadable commit to be reported with none', (() => {
   const p = fullPipelinePrompt({ waveId: 'W1', kahunaBranch: 'kahuna/3-P1W2', integrationBase: 'release/0.0', targetRepo: 'acme/app', prNumber: 7, jobs: GATES })
-  return /merge_requests\/7\/pipelines/.test(p) && /repository\/commits\/<run sha>" \| jq '\.parent_ids'/.test(p) && /target_sha/.test(p) && /release\/0\.0/.test(p) && p.indexOf('target_sha') > p.indexOf('head_sha_final')
+  return /merge_requests\/7\/pipelines/.test(p) && /repository\/commits\/<run sha>" \| jq '\.parent_ids'/.test(p) && /cannot be\s+read \(a 404, a collected ref\), report that run with no parent_ids/.test(p)
 })())
-check('#1515: the evidence schema accepts target_sha and parent_ids', (() => {
-  const s = JSON.stringify(FULL_PIPELINE_EVIDENCE)
-  return /"target_sha"/.test(s) && /"parent_ids"/.test(s)
-})())
+check('#1515: the evidence schema accepts parent_ids', /"parent_ids"/.test(JSON.stringify(FULL_PIPELINE_EVIDENCE)))
 
 // ── a malformed arg HOLDs, never skips ──
 const badSpecs = {
