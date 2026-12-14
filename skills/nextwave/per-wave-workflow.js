@@ -63,6 +63,10 @@ import {
   CI_WAIT_DEFAULT_SEC,
   ciWaitBudget,
   ciVerdict,
+  WAVE_GATE_STATUS_EVIDENCE,
+  waveGateStatusDescription,
+  waveGateStatusPrompt,
+  waveGateStatusVerdict,
   FULL_PIPELINE_EVIDENCE,
   fullPipelinePrompt,
   fullPipelineSpecError,
@@ -85,7 +89,7 @@ import {
   PROMOTE_RESULT,
 } from './gate.js'
 // #1211: the CI signal's evidence shape, shared with the campaign release gate. ciVerdict() grades it.
-import { MERGE_RESULT_EVIDENCE } from './merge-result.js'
+import { MERGE_RESULT_EVIDENCE, isMergeSha } from './merge-result.js'
 // #824 (Story 1.2, Plan #822) dispatch ceiling seam: the pure, deterministic enforcement of the
 // wave `dispatch` hint /prepwaves (#823) writes into phases-waves.json. normalizeDispatch resolves
 // absent→'serialize' (CT-01); applyDispatchCeiling clamps each planned flight-group toward more
@@ -1214,6 +1218,42 @@ if (!halt && pending.size === 0) {
       ? `${halt} — exited before dispatching any group this run${groupsRunBase > 0 ? ` (resumed groupsRun=${groupsRunBase}, maxGroups=${MAX_GROUPS})` : ''}`
       : halt || 'loop did not reach clean success',
   }
+}
+
+// #1506: record the verdict on the commit it graded, as a `wave-trust-gate` commit status (the way /precheck
+// records its pass). A PASS marks the head CI graded; a HOLD supersedes an earlier PASS still marked on the
+// promotion head. A gate that graded nothing (open-pr failed, SKIPPED) marks nothing. The sha, the state and
+// the description are decided here and handed to the node; the node's report is graded in code. This NEVER
+// changes the verdict: a post that fails is logged and recorded on the gate, and a reader that finds no
+// status refuses, which is the safe direction.
+if ((gate.verdict === 'PASS' || gate.verdict === 'HOLD') && Array.isArray(gate.signals) && gate.signals.length > 0) {
+  const statusHead = gate.verdict === 'PASS' ? gate.gradedHead : null
+  let status
+  try {
+    if (gate.verdict === 'PASS' && !isMergeSha(statusHead)) {
+      status = { posted: false, detail: 'the gate PASSed with no graded head, so there is no commit to mark' }
+    } else {
+      const names = (gate.verdict === 'PASS' ? gate.signals : gate.failing ?? []).map((s) => s.signal)
+      status = await agent(
+        waveGateStatusPrompt({
+          verdict: gate.verdict,
+          waveId: WAVE_ID,
+          targetRepo: TARGET_REPO,
+          targetRepoDir: TARGET_REPO_DIR,
+          prNumber: promotionPrNumber,
+          head: statusHead,
+          description: waveGateStatusDescription({ planId: PLAN_ID, waveId: WAVE_ID, verdict: gate.verdict, head: statusHead, signals: names }),
+        }),
+        { label: 'gate:status', phase: 'Trust gate', schema: WAVE_GATE_STATUS_EVIDENCE, agentType: 'general-purpose' },
+      ).then((ev) => waveGateStatusVerdict(ev, { verdict: gate.verdict, head: statusHead }))
+    }
+  } catch (e) {
+    // Building the prompt, the agent call and the grading all land here: nothing in this block may throw
+    // out of the workflow or touch the verdict.
+    status = { posted: false, detail: `the status step errored: ${e?.message || e}` }
+  }
+  log(`[#1506] wave-trust-gate status (${gate.verdict}): ${status.posted ? 'ok' : 'NOT recorded'} — ${status.detail}`)
+  gate = { ...gate, status }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

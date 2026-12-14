@@ -51,6 +51,22 @@ A consumer treats the mark as present **only** when the latest `precheck` status
 - **Drafts never need the mark.** A draft can't merge.
 - **Integration branches are exempt.** A head on `kahuna/*` (wave promotion) or `campaign/*` (campaign → protected), or a **base** on `kahuna/*` (a flight landing into its wave's integration branch), is governed by the wave trust gate: commutativity, merge-result CI, code review and trivy. Nothing reaches a protected branch from `kahuna/*` except through it. This is the same rule as the push gate's integration refs (#724) and the kahuna sandbox auto-approval. The wave engine marks promotion drafts ready itself (`gh -R <repo> pr ready <n>`), and its prime node lands flights with `pr_create` + `pr_merge`.
 
+## The second context: `wave-trust-gate` (#1506)
+
+The wave engine's trust gate records its own verdict the same way, as a second status context on the head it graded.
+
+| field | value |
+|---|---|
+| context / name | `wave-trust-gate` (GitHub `context`, GitLab `name`) |
+| state | `success`, only on a gate PASS. A HOLD posts nothing, except that it replaces a `success` still marked on the same head with a failure (`failure` on GitHub, `failed` on GitLab), so an earlier PASS cannot outlive a later HOLD at the same sha. |
+| description | one line, 140 characters or fewer: `<planId>-<waveId> PASS head=<sha8> signals=<the signals graded>`, or `<planId>-<waveId> HOLD: <the failing signals>` |
+| SHA | on a PASS, the head the gate's CI signal graded (the sha the promote merge is pinned to). On a HOLD, the promotion PR/MR's head. |
+
+- **Producer:** `PRECHECK_STATUS_CONTEXT=wave-trust-gate precheck-status.sh post <repo_root> <sha> <description>`, and `... post-failure <repo_root> <sha> <description>` for the HOLD case, run by the Workflow's status node (`gate:status`). `post` reads the status back, as for `precheck`. `post-failure` posts only when the head currently reads `success` on that context, and reads back `failure`. It runs the very path `post` runs, so on GitLab it attaches to the head's existing pipeline when there is one, and otherwise takes the guarded bare path with the same `head_pipeline` checks. One consequence to know: a failure attached to a real pipeline marks that pipeline's status failed. The variable takes exactly `precheck` (the default) or `wave-trust-gate`; any other value exits 2 before anything runs, and `post-failure` refuses the `precheck` context.
+- **Reading it:** exactly as for `precheck`, with the variable set: `PRECHECK_STATUS_CONTEXT=wave-trust-gate precheck-status.sh get <repo_root> <sha>`, or the forge's status API for that context. A consumer treats it as present **only** when the latest status on the exact head SHA is `success`. A moved head, no status, a pending or failed status, and a read that fails all mean no pass.
+- **What it is, and is not:** the engine's gate node writes it after a verdict graded in code, and the node cannot choose the sha, the state or the description. It is evidence, not proof: any session that holds the forge token can post any status, `precheck` included, and the engine grades what its node reports (the sha, the read-back state, the exit code), not where the node actually posted. It never changes the gate's verdict; a failed post is logged and recorded as `gate.status.posted = false`.
+- **The two contexts are independent.** A `precheck` pass on a head says nothing about `wave-trust-gate` there, and the reverse.
+
 ## Release order
 
 The producer ships before the consumers. If a consumer that requires the mark ships first, every PR is refused until the kit catches up. If the kit ships first, the mark is simply posted and ignored for a while.
