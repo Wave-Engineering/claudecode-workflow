@@ -776,6 +776,8 @@ def test_step5_factory_grant_check_emits_the_sentinel_only_on_the_gates_exact_li
     assert "never covers a tag, a cut, a pin, a release, an install, or anything the prod rule gates" in step5
     # the base branch, not the working tree, and the one command
     assert "reads the project's declaration from the base branch (never the working tree), runs only `oaw-factory grant check`" in step5
+    # the merging agent's own Dev-Name is the sixth argument (#1511)
+    assert "<base> <your Dev-Name>`, with `<your Dev-Name>` your own, from the session's `<project_root>/.claude/agent-identity.json`" in step5
 
 
 def test_step5_factory_grant_check_comes_after_the_waiver_rule_and_the_other_exceptions() -> None:
@@ -795,7 +797,9 @@ def test_fix_skip_rule_names_the_factory_grant_check() -> None:
 def test_claude_md_documents_the_factory_grant_check_without_widening_it() -> None:
     flat = _flat(_ROOT / "CLAUDE.md")
     section = flat.split("### Exception: Factory Grant Check")[1].split("## MANDATORY: Story Completion Verification")[0]
-    assert "`grant-check-gate.sh check <repo_root> <owner/repo> <N> <head> <base>` exits 0 printing exactly `granted pr=<N> head=<sha> grant=<id>`" in section
+    assert "`grant-check-gate.sh check <repo_root> <owner/repo> <N> <head> <base> <agent>`" in section
+    assert "`<agent>` is the merging agent's own Dev-Name from its `.claude/agent-identity.json`" in section
+    assert "exits 0 printing exactly `granted pr=<N> head=<sha> grant=<id>`" in section
     assert "**on the PR/MR's base branch**" in section
     assert "a declaration only in the working tree" in section
     assert "a declaration naming any other program" in section
