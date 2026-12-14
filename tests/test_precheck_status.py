@@ -714,8 +714,48 @@ def test_post_failure_posts_nothing_when_there_is_no_success_to_replace(world, f
     r = _run({**env, **GATE}, "post-failure", str(repo), shas[0], "P1-W2 HOLD: ci")
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == f"nothing to replace {shas[0]} none"
-    assert not any("statuses" in c[-1] and "POST" in c for c in _calls(tmp) if "-X" in c), "no status is posted"
+    posts = [c for c in _calls(tmp) if "POST" in c and any("statuses" in a for a in c)]
+    assert posts == [], "no status is posted"
     assert not (tmp / "state.json").exists() or json.loads((tmp / "state.json").read_text())["s"] == {}
+
+
+def test_gitlab_post_failure_attaches_to_the_pipeline_post_used(world):
+    repo, env, shas, tmp = world
+    _gitlab(repo)
+    g = {**env, **GATE}
+    assert _run(g, "post", str(repo), shas[-1], "PASS", FAKE_PIPELINE="77").returncode == 0
+    r = _run(g, "post-failure", str(repo), shas[-1], "HOLD", FAKE_PIPELINE="77")
+    assert r.returncode == 0, r.stderr
+    st = json.loads((tmp / "state.json").read_text())["s"][shas[-1]]
+    assert [(s["status"], s["pipeline_id"]) for s in st] == [("success", "77"), ("failed", "77")]
+    assert _run(g, "get", str(repo), shas[-1]).stdout.strip() == "failure"
+
+
+def test_gitlab_post_failure_on_a_merged_results_head_is_guarded_like_post(world):
+    repo, env, shas, tmp = world
+    _gitlab(repo)
+    g = {**env, **GATE}
+    extra = _merged_results_mr(shas)
+    assert _run(g, "post", str(repo), shas[-1], "PASS", **extra).returncode == 0
+    r = _run(g, "post-failure", str(repo), shas[-1], "HOLD", **extra)
+    assert r.returncode == 0, r.stderr
+    reads = [c for c in _calls(tmp) if c[-1] == "projects/group%2Fsub%2Fproj/merge_requests/3"]
+    assert len(reads) == 2 * (1 + 6), "each post reads head_pipeline once before and polls it 6 times after"
+    assert _run(g, "get", str(repo), shas[-1]).stdout.strip() == "failure"
+
+
+def test_gitlab_post_failure_that_moves_the_head_pipeline_is_refused(world):
+    repo, env, shas, tmp = world
+    _gitlab(repo)
+    g = {**env, **GATE}
+    extra = _merged_results_mr(shas)
+    assert _run(g, "post", str(repo), shas[-1], "PASS", **extra).returncode == 0
+    # The first post used reads 1-6 of the fake's counter; post-failure's own pre-read is the 7th and its
+    # first polls the 8th, so the move lands on the 9th, inside post-failure's window.
+    r = _run(g, "post-failure", str(repo), shas[-1], "HOLD", **extra, FAKE_HEAD_PIPELINE_AFTER_POST="2983506881", FAKE_HEAD_PIPELINE_MOVE_ON_READ="9")
+    assert r.returncode == 3
+    assert "head_pipeline moved" in r.stderr
+    assert _run(g, "get", str(repo), shas[-1]).stdout.strip() == "failure", "the mark is a failure, never a stale success"
 
 
 def test_post_failure_after_a_failure_posts_nothing_more(world):

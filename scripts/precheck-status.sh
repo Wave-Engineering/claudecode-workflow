@@ -225,7 +225,19 @@ refuse_pass() {
 }
 
 case "$cmd" in
-post)
+post | post-failure)
+	# post-failure (#1506): a later gate HOLD at the SAME head must not leave an earlier PASS standing. It
+	# takes the very path `post` takes (the head's own pipeline on GitLab, else the guarded bare post), so
+	# it carries the same protection, but posts a failure, and only when the head currently reads `success`
+	# on the wave-trust-gate context. Any other state (none, pending, already a failure) posts nothing.
+	want=success ghs=success gls=success
+	if [[ "$cmd" == post-failure ]]; then
+		[[ "$CONTEXT" == wave-trust-gate ]] || {
+			echo "post-failure is only for PRECHECK_STATUS_CONTEXT=wave-trust-gate" >&2
+			exit 2
+		}
+		want=failure ghs=failure gls=failed
+	fi
 	sha="${3:-}"
 	desc="${4:-}"
 	[[ -n "$sha" && -n "$desc" ]] || {
@@ -244,12 +256,24 @@ post)
 		echo "PRECHECK_HP_POLLS must be a positive integer and PRECHECK_HP_STEP_SEC a non-negative one (got '$polls', '$step')" >&2
 		exit 2
 	}
+	if [[ "$cmd" == post-failure ]]; then
+		cur="$(get_state "$sha")"
+		if [[ "$cur" != success ]]; then
+			echo "nothing to replace $sha $cur"
+			exit 0
+		fi
+	fi
+	# A failed post leaves an earlier success standing, and post-failure's whole job is to replace it.
+	post_failed() {
+		[[ "$cmd" == post-failure ]] && echo "The earlier success on $sha STILL STANDS. It is not current, and it must be replaced." >&2
+		api_fail "post status on $sha"
+	}
 	hp_before=()
 	hides="no pass: an external pipeline hides the MR's CI verdict"
 	case "$platform" in
 	github)
-		gh api -X POST "repos/$slug/statuses/$sha" -f state=success -f context="$CONTEXT" \
-			-f description="$desc" </dev/null >/dev/null 2>&1 || api_fail "post status on $sha"
+		gh api -X POST "repos/$slug/statuses/$sha" -f state="$ghs" -f context="$CONTEXT" \
+			-f description="$desc" </dev/null >/dev/null 2>&1 || post_failed
 		;;
 	gitlab)
 		# A failed lookup is a failure, never "no pipeline": a bare post is exactly the
@@ -277,15 +301,15 @@ post)
 				hp_before+=("$iid=${hp%% *}")
 			done
 		fi
-		args=(-X POST "projects/$enc/statuses/$sha" -f state=success -f name="$CONTEXT" -f description="$desc")
+		args=(-X POST "projects/$enc/statuses/$sha" -f state="$gls" -f name="$CONTEXT" -f description="$desc")
 		[[ -n "$pid" ]] && args+=(-f pipeline_id="$pid")
-		gl_api "${args[@]}" >/dev/null || api_fail "post status on $sha"
+		gl_api "${args[@]}" >/dev/null || post_failed
 		;;
 	esac
 	# Verify the post-state, not the response code.
 	state="$(get_state "$sha")"
-	if [[ "$state" != success ]]; then
-		echo "posted, but $sha reads back '$state', not success" >&2
+	if [[ "$state" != "$want" ]]; then
+		echo "posted, but $sha reads back '$state', not $want" >&2
 		exit 3
 	fi
 	# GitLab moves head_pipeline in an async worker, so one immediate re-read nearly always
@@ -310,59 +334,11 @@ post)
 			done
 		done
 	fi
-	echo "success $sha"
-	;;
-
-post-failure)
-	# #1506: a later gate HOLD at the SAME head must not leave an earlier PASS standing. It replaces a
-	# `success` on the wave-trust-gate context with a failure, and posts nothing in any other case
-	# (no status, pending, or already a failure): a HOLD with nothing to supersede leaves no mark, and
-	# on GitLab a bare post is never made without need (header: the external-pipeline hazard).
-	[[ "$CONTEXT" == wave-trust-gate ]] || {
-		echo "post-failure is only for PRECHECK_STATUS_CONTEXT=wave-trust-gate" >&2
-		exit 2
-	}
-	sha="${3:-}"
-	desc="${4:-}"
-	[[ -n "$sha" && -n "$desc" ]] || {
-		usage >&2
-		exit 2
-	}
-	sha="$(git -C "$repo" rev-parse --verify --quiet "$sha^{commit}")" || {
-		echo "not a commit: $3" >&2
-		exit 2
-	}
-	desc="$(printf '%s' "$desc" | tr '\n\r' '  ' | cut -c1-140)"
-	cur="$(get_state "$sha")"
-	if [[ "$cur" != success ]]; then
-		echo "nothing to replace $sha $cur"
-		exit 0
+	if [[ "$cmd" == post-failure ]]; then
+		echo "failed $sha"
+	else
+		echo "success $sha"
 	fi
-	for try in 1 2 3; do
-		case "$platform" in
-		github)
-			gh api -X POST "repos/$slug/statuses/$sha" -f state=failure -f context="$CONTEXT" \
-				-f description="$desc" </dev/null >/dev/null 2>&1 && break
-			;;
-		gitlab)
-			gl_api -X POST "projects/$enc/statuses/$sha" -f state=failed -f name="$CONTEXT" \
-				-f description="$desc" >/dev/null && break
-			;;
-		esac
-		if ((try == 3)); then
-			echo "precheck-status: $platform API call failed: post the failed $CONTEXT status on $sha, 3 tries." >&2
-			echo "The earlier success on $sha STILL STANDS. It is not current, and it must be replaced." >&2
-			exit 3
-		fi
-		sleep "${PRECHECK_HP_STEP_SEC:-5}"
-	done
-	# Verify the post-state, not the response code.
-	state="$(get_state "$sha")"
-	if [[ "$state" != failure ]]; then
-		echo "posted, but $sha reads back '$state', not failure" >&2
-		exit 3
-	fi
-	echo "failed $sha"
 	;;
 
 get)

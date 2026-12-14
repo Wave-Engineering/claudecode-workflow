@@ -3272,24 +3272,28 @@ if (!halt && pending.size === 0) {
 if ((gate.verdict === 'PASS' || gate.verdict === 'HOLD') && Array.isArray(gate.signals) && gate.signals.length > 0) {
   const statusHead = gate.verdict === 'PASS' ? gate.gradedHead : null
   let status
-  if (gate.verdict === 'PASS' && !isMergeSha(statusHead)) {
-    status = { posted: false, detail: 'the gate PASSed with no graded head, so there is no commit to mark' }
-  } else {
-    const names = (gate.verdict === 'PASS' ? gate.signals : gate.failing ?? []).map((s) => s.signal)
-    status = await agent(
-      waveGateStatusPrompt({
-        verdict: gate.verdict,
-        waveId: WAVE_ID,
-        targetRepo: TARGET_REPO,
-        targetRepoDir: TARGET_REPO_DIR,
-        prNumber: promotionPrNumber,
-        head: statusHead,
-        description: waveGateStatusDescription({ planId: PLAN_ID, waveId: WAVE_ID, verdict: gate.verdict, head: statusHead, signals: names }),
-      }),
-      { label: 'gate:status', phase: 'Trust gate', schema: WAVE_GATE_STATUS_EVIDENCE, agentType: 'general-purpose' },
-    )
-      .then((ev) => waveGateStatusVerdict(ev, { verdict: gate.verdict, head: statusHead }))
-      .catch((e) => ({ posted: false, detail: `the status node errored: ${e?.message || e}` }))
+  try {
+    if (gate.verdict === 'PASS' && !isMergeSha(statusHead)) {
+      status = { posted: false, detail: 'the gate PASSed with no graded head, so there is no commit to mark' }
+    } else {
+      const names = (gate.verdict === 'PASS' ? gate.signals : gate.failing ?? []).map((s) => s.signal)
+      status = await agent(
+        waveGateStatusPrompt({
+          verdict: gate.verdict,
+          waveId: WAVE_ID,
+          targetRepo: TARGET_REPO,
+          targetRepoDir: TARGET_REPO_DIR,
+          prNumber: promotionPrNumber,
+          head: statusHead,
+          description: waveGateStatusDescription({ planId: PLAN_ID, waveId: WAVE_ID, verdict: gate.verdict, head: statusHead, signals: names }),
+        }),
+        { label: 'gate:status', phase: 'Trust gate', schema: WAVE_GATE_STATUS_EVIDENCE, agentType: 'general-purpose' },
+      ).then((ev) => waveGateStatusVerdict(ev, { verdict: gate.verdict, head: statusHead }))
+    }
+  } catch (e) {
+    // Building the prompt, the agent call and the grading all land here: nothing in this block may throw
+    // out of the workflow or touch the verdict.
+    status = { posted: false, detail: `the status step errored: ${e?.message || e}` }
   }
   log(`[#1506] wave-trust-gate status (${gate.verdict}): ${status.posted ? 'ok' : 'NOT recorded'} — ${status.detail}`)
   gate = { ...gate, status }
