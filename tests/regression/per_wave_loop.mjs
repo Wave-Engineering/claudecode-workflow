@@ -360,6 +360,57 @@ await check('#1539: reopening an issue that is already re-opened (pending with a
   assert.equal(never.calls.filter((c) => c.label.startsWith('flight:')).length, 0)
 })
 
+await check('#1539: the re-open is persisted BEFORE the first group runs, and the planner is told about it', async () => {
+  const run = await runPerWave({ args: reopenArgs([{ issue: 31, reason: LATE }]), responder: only({ rehydrate: rehydrated(ALL_MERGED) }) })
+  assert.equal(run.error, null, String(run.error))
+  const labels = run.calls.map((c) => c.label)
+  const firstPersist = labels.findIndex((l) => l.startsWith('persist:') && l !== 'persist:terminal')
+  const firstFlight = labels.findIndex((l) => l.startsWith('flight:'))
+  assert.ok(firstPersist !== -1 && firstPersist < firstFlight, `a persist comes before the first flight; labels: ${labels.join(' ')}`)
+  const blob = JSON.parse(run.calls[firstPersist].prompt.match(/\n(\{\n[\s\S]*?\n\})\n/)[1])
+  assert.deepEqual(blob.pending, [31]); assert.deepEqual(blob.merged, [33]); assert.deepEqual(blob.reworkCount, { 31: 1 })
+  assert.ok(blob.reworkContext['31'].reason.startsWith('LATE FINDING (re-opened after it merged into the kahuna): ') && blob.reworkContext['31'].head === null, JSON.stringify(blob.reworkContext))
+  const plan = run.calls.find((c) => c.label.startsWith('plan:')).prompt
+  assert.ok(plan.includes(JSON.stringify([{ issue: 31, reason: LATE }])), 'the planner sees the re-open in lastRework')
+  const noArg = await runPerWave({ args: RETRY_ARGS, responder: only({ rehydrate: rehydrated({ merged: [], pending: [31, 33] }) }) })
+  const nl = noArg.calls.map((c) => c.label)
+  assert.ok(nl.findIndex((l) => l.startsWith('persist:') && l !== 'persist:terminal') > nl.findIndex((l) => l.startsWith('flight:')), 'no reopen: the first persist is after the first flight, as before')
+})
+
+await check('#1539: a relaunch WITHOUT the arg from a persisted mid-rework blob (head null) still runs the late-finding rework', async () => {
+  const persisted = rehydrated({ merged: [33], pending: [31], reworkCount: { 31: 1 }, reworkContext: { 31: { reason: 'LATE FINDING (re-opened after it merged into the kahuna): ' + LATE, head: null } } })
+  const flights = []
+  const run = await runPerWave({
+    args: RETRY_ARGS,
+    responder: (label) => {
+      if (label === 'rehydrate') return persisted
+      if (label.startsWith('flight:#')) { flights.push(label); return { issue: 31, status: 'implemented', head_sha: '9'.repeat(40) } }
+      return HARNESS_DEFAULT
+    },
+  })
+  assert.equal(run.error, null, String(run.error))
+  assert.deepEqual(flights, ['flight:#31'])
+  assert.match(run.calls.find((c) => c.label === 'flight:#31').prompt.replace(/\s+/g, ' '), /REWORK \(#1539\): this issue had ALREADY MERGED/)
+  assert.equal(run.result.integrated, true)
+})
+
+await check('#1539: a reopen for an issue pending with a RECONCILE rework context is not applied, and says so (not "an earlier launch")', async () => {
+  const run = await runPerWave({
+    args: reopenArgs([{ issue: 31, reason: LATE }]),
+    responder: only({ rehydrate: rehydrated({ merged: [33], pending: [31], reworkCount: { 31: 1 }, reworkContext: { 31: { reason: 'reconcile: fix the thing', head: '1'.repeat(40) } } }) }),
+  })
+  assert.equal(run.error, null, String(run.error))
+  const l = run.logs.find((x) => x.includes('[#1539] reopen #31: NOT applied'))
+  assert.ok(l && l.includes('reconcile: fix the thing') && l.includes(LATE.slice(0, 40)) && !l.includes('earlier launch'), String(l))
+  assert.deepEqual(run.result.reworkCount, { 31: 1 })
+})
+
+await check('#1539: the re-open worker prompt has no rejected-head wording', async () => {
+  const run = await runPerWave({ args: reopenArgs([{ issue: 31, reason: LATE }]), responder: only({ rehydrate: rehydrated(ALL_MERGED) }) })
+  const p = run.calls.find((c) => c.label === 'flight:#31').prompt.replace(/\s+/g, ' ')
+  assert.doesNotMatch(p, /rejected head/); assert.match(p, /as the kahuna merge left it, with no fix on top, halts the wave/)
+})
+
 await check('#1539: no reopen arg changes nothing; `reopen: []` and `null` are the same as absent', async () => {
   for (const reopen of [undefined, [], null]) {
     const run = await runPerWave({ args: reopenArgs(reopen), responder: only({ rehydrate: rehydrated({ merged: [], pending: [31, 33] }) }) })

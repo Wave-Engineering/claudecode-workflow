@@ -2994,10 +2994,19 @@ function workerPrompt(n, worktree, rework = null) {
               `Your branch may already hold an implementation — that is expected; the rejected head is what reconcile saw.`,
             ]),
         `Do NOT return status="already-present". Apply the fix the reason describes, then return status="implemented"`,
-        `with the new head_sha. If your branch ALREADY has a commit after the rejected head that makes this fix (a`,
-        `resumed run), verify it and return status="implemented" with that HEAD — do not redo it. If you cannot or will`,
-        `not apply the fix, return status="rework_not_applied" and say why in not_applied_reason. Returning the`,
-        `rejected head unchanged halts the wave.`,
+        ...(String(rework.reason).startsWith(REOPEN_PREFIX)
+          ? [
+              `with the new head_sha. If your branch ALREADY has a commit, after the kahuna merge, that makes this fix (a`,
+              `resumed run), verify it and return status="implemented" with that HEAD — do not redo it. If you cannot or will`,
+              `not apply the fix, return status="rework_not_applied" and say why in not_applied_reason. Returning the`,
+              `branch's head as the kahuna merge left it, with no fix on top, halts the wave.`,
+            ]
+          : [
+              `with the new head_sha. If your branch ALREADY has a commit after the rejected head that makes this fix (a`,
+              `resumed run), verify it and return status="implemented" with that HEAD — do not redo it. If you cannot or will`,
+              `not apply the fix, return status="rework_not_applied" and say why in not_applied_reason. Returning the`,
+              `rejected head unchanged halts the wave.`,
+            ]),
         ...(Array.isArray(rework.conflicts) && rework.conflicts.length
           ? [
               `The kahuna ${KAHUNA_BRANCH} has moved on since your branch was cut (an earlier pass was squash-merged into it), and`,
@@ -3249,8 +3258,14 @@ const reworkCtx = Object.fromEntries(Object.entries(seed.reworkContext || {}).ma
 // `merged` goes back to `pending` with a rework context and ONE more count on the SAME counter reconcile's
 // reworks use, so a late finding cannot loop forever. Applying it twice is a no-op (already pending with a
 // context). Anything else throws: an issue that never merged has nothing to re-open.
+const reopenApplied = [] // the issues this launch actually re-opened (persisted once, before the loop)
 for (const { issue, reason } of REOPEN) {
-  if (pending.has(issue) && reworkCtx[issue]) { log(`[#1539] reopen #${issue}: already re-opened by an earlier launch (pending with a rework context), left alone`); continue }
+  if (pending.has(issue) && reworkCtx[issue]) {
+    const earlier = String(reworkCtx[issue].reason ?? '')
+    if (earlier.startsWith(REOPEN_PREFIX)) log(`[#1539] reopen #${issue}: already re-opened by an earlier launch (pending with its late-finding context), left alone`)
+    else log(`[#1539] reopen #${issue}: NOT applied: it is pending with a rework context from reconcile (${earlier.slice(0, 120)}); its new finding is not carried (${reason.slice(0, 120)}). Fix it in that rework, or relaunch after it merges.`)
+    continue
+  }
   if (!merged.has(issue)) throw new Error(`per-wave-workflow: reopen #${issue}: it is not merged into ${KAHUNA_BRANCH} (merged: [${[...merged].join(', ')}], pending: [${[...pending].join(', ')}]), so there is nothing to re-open. A pending issue's first flight already does the work.`)
   const next = (reworkCount[issue] || 0) + 1
   if (next > MAX_REWORK) throw new Error(`per-wave-workflow: reopen #${issue}: it has already been reworked ${reworkCount[issue] || 0} time(s) and maxRework is ${MAX_REWORK}; the count is shared with reconcile's reworks, so a late finding cannot loop forever. Raise maxRework deliberately, or fix it by hand.`)
@@ -3259,6 +3274,7 @@ for (const { issue, reason } of REOPEN) {
   pending.add(issue)
   reworkCtx[issue] = { reason: `${REOPEN_PREFIX}${reason}`, head: null }
   lastRework.push({ issue, reason })
+  reopenApplied.push(issue)
   log(`[#1539] reopen #${issue} (rework #${next}) — ${reason}`)
 }
 const flightHead = {} // issue → the head its latest flight returned (SHA-shaped values only)
@@ -3297,6 +3313,10 @@ let halt = null // null = still converging; else a HOLD reason (NEVER a success)
 const allConcerns = []
 const allDeferrals = []
 const reconcileAppliedFixes = [] // #1213: code reconcile changed on one flight's behalf
+
+// #1539: make the re-open DURABLE now. Until the first iteration persists, it lives only in this run's memory, and a
+// relaunch WITHOUT the arg would read the blob (merged, nothing pending) and promote without the fix.
+if (reopenApplied.length) await persistIteration({ merged, pending, reworkCount, reworkContext: reworkCtx, idleRounds, groupsRun: groupsRunBase + groupsRun.length, newlyMerged: [] })
 
 while (true) {
   // ── CLOSED LEGAL EXITS (the whole safety story) ──
