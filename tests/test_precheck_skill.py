@@ -737,3 +737,85 @@ def test_grunt_writes_lead_field() -> None:
     flat = " ".join(charter.split())
     assert "ready: <PR/MR url>" not in charter
     assert "Your `/precheck` sends the ready notice to your lead itself (the `lead` field in your identity); send no second one, then idle." in flat
+
+
+# ---------------------------------------------------------------------------
+# #1508: the Factory Grant Check exception
+# ---------------------------------------------------------------------------
+
+FGC_SENTINEL = "[AUTO-APPROVED: factory grant check]"
+
+
+def _flat(path: Path) -> str:
+    return " ".join(path.read_text().split())
+
+
+def _step5() -> str:
+    return _flat(SKILL_PATH).split("### Step 5")[1].split("### `/precheck rearm`")[0]
+
+
+def test_step5_runs_the_factory_grant_gate_last_and_only_after_the_mechanical_pass() -> None:
+    step5 = _step5()
+    para = step5[step5.index("Otherwise, a **factory grant check**"):]
+    para = para[: para.index("The gate fails closed; so does this step.")]
+    assert "`grant-check-gate.sh`" in para
+    assert "**last, and only after this cycle meets the mechanical pass**" in para
+    # the same pass the other paths use, spelled out beside this one
+    for term in ("every `LANE … | exit=` line `exit=0`", "Job C exit 0", "Job E exit 0 with no `[waived]` or `[override]` line", "no Step 3 fix skip"):
+        assert term in para, term
+    # the reason for the order is on the page, so nobody reorders it
+    assert "casts the approver's approval on the PR/MR as a side effect" in para
+    assert "never run it on a PR/MR whose precheck is not clean" in para
+
+
+def test_step5_factory_grant_check_emits_the_sentinel_only_on_the_gates_exact_line() -> None:
+    step5 = _step5()
+    assert "Auto-approve **only** on exit 0 printing one line, `granted pr=<N> head=<sha> grant=<id>`" in step5
+    assert f"emit `{FGC_SENTINEL}`, and invoke `/mmr`" in step5
+    assert "`not-granted <reason>`, a gate that cannot be found, or any item short of a pass → STOP below" in step5
+    assert "never covers a tag, a cut, a pin, a release, an install, or anything the prod rule gates" in step5
+    # the base branch, not the working tree, and the one command
+    assert "reads the project's declaration from the base branch (never the working tree), runs only `oaw-factory grant check`" in step5
+
+
+def test_step5_factory_grant_check_comes_after_the_waiver_rule_and_the_other_exceptions() -> None:
+    step5 = _step5()
+    rule = "none of these exceptions applies: STOP, and route the notice to BJ"
+    assert rule in step5
+    assert step5.index(rule) < step5.index(FGC_SENTINEL), "a waiver line must stop this path too"
+    assert step5.index("[AUTO-APPROVED: lead-agent grant]") < step5.index(FGC_SENTINEL)
+    assert step5.index(FGC_SENTINEL) < step5.index("Otherwise **STOP.**")
+
+
+def test_fix_skip_rule_names_the_factory_grant_check() -> None:
+    flat = _flat(SKILL_PATH)
+    assert "(kahuna sandbox, autochain, standing merge grant, lead-agent grant, factory grant check) only a Job D RESOLVED verdict counts" in flat
+
+
+def test_claude_md_documents_the_factory_grant_check_without_widening_it() -> None:
+    flat = _flat(_ROOT / "CLAUDE.md")
+    section = flat.split("### Exception: Factory Grant Check")[1].split("## MANDATORY: Story Completion Verification")[0]
+    assert "`grant-check-gate.sh check <repo_root> <owner/repo> <N> <head> <base>` exits 0 printing exactly `granted pr=<N> head=<sha> grant=<id>`" in section
+    assert "**on the PR/MR's base branch**" in section
+    assert "a declaration only in the working tree" in section
+    assert "a declaration naming any other program" in section
+    assert "**on the exact head being merged**" in section
+    assert "no `[waived]` or `[override]` line" in section and "no Step 3 fix-skip" in section
+    assert "The gate runs **last**" in section
+    assert "never covers a tag, a release cut, a pin, a fleet install, a waiver, or anything that changes what production runs" in section
+    assert FGC_SENTINEL in section
+    assert "Until a project declares the check and `oaw-factory grant check` exists, this exception has nothing to pass and does not apply." in section
+    # the MR Gate paragraph that lists the exceptions names it
+    assert "Standing Merge Grant, Lead-Agent Grant or Factory Grant Check exception below holds" in flat
+    # forge-neutral: GitHub text never names a partner
+    for word in ("Analogic", "Blueshift", "rhel9", "bj-increments"):
+        assert word not in section, word
+
+
+def test_mmr_and_scpmmr_know_the_factory_grant_check_path() -> None:
+    mmr = _flat(_ROOT / "skills" / "mmr" / "SKILL.md")
+    assert f"`{FGC_SENTINEL}` with the gate's `granted pr=… head=… grant=…` line on the checklist" in mmr
+    assert "Any exception path (kahuna, autochain, a standing merge grant, a lead-agent grant, a factory grant check) with a waiver line is a STOP for BJ." in mmr
+    assert f"or on a factory grant check (`{FGC_SENTINEL}`), \"a human decides\" has no addressee." in mmr
+    scpmmr = _flat(_ROOT / "skills" / "scpmmr" / "SKILL.md")
+    assert "(kahuna sandbox, armed autochain, standing merge grant, lead-agent grant, factory grant check)" in scpmmr

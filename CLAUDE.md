@@ -59,7 +59,7 @@ The "explicit user approval" requirement for the merge is **suspended** — and 
 1. The PR/MR targets a **Kahuna sandbox** (an agent landing a branch on `kahuna/*` by hand, e.g. repairing a held wave; Workflow flights never reach this path) — i.e. the current branch's base ref matches the regex `^kahuna/[0-9]+-` (a per-wave integration branch, not `main`).
 2. The full `/precheck` checklist has passed end-to-end: validation, code-reviewer (no unresolved high+ findings), trivy dependency scan, the `precheck` status posted, plus the Discord `#precheck` post and `vox` announcement.
 
-When both conditions are met, `/precheck` emits the sentinel line `[AUTO-APPROVED: kahuna sandbox]` and invokes `/mmr` directly — no human STOP for the merge. The exception is enforced **by `/precheck`'s own detection logic, not by agent discretion**: an agent on a `main`-targeted feature branch never qualifies for *this* exception, regardless of context. Outside the sandbox the original rule applies — checklist, STOP, wait for the merge call (`/mmr` / `/scpmmr` / affirmative) — unless the separate Approved Autochain, Standing Merge Grant or Lead-Agent Grant exception below holds.
+When both conditions are met, `/precheck` emits the sentinel line `[AUTO-APPROVED: kahuna sandbox]` and invokes `/mmr` directly — no human STOP for the merge. The exception is enforced **by `/precheck`'s own detection logic, not by agent discretion**: an agent on a `main`-targeted feature branch never qualifies for *this* exception, regardless of context. Outside the sandbox the original rule applies — checklist, STOP, wait for the merge call (`/mmr` / `/scpmmr` / affirmative) — unless the separate Approved Autochain, Standing Merge Grant, Lead-Agent Grant or Factory Grant Check exception below holds.
 
 **Platform prerequisite** (load-bearing — without it, the auto-approval is unsafe):
 
@@ -107,6 +107,18 @@ The user may name **one agent as lead** for an organization and grant it self-ap
 4. **The ABSOLUTE prod rule still binds.** A tag or release that changes what production runs, such as an image a live service follows, still needs the user's yes-prod. So do fleet installs.
 
 `/precheck` puts the grant on the checklist (the memory file, the user's words verbatim, the Dev-Name match, and one sentence on why this repo's origin is inside the organization), then invokes `/mmr`. Like the standing merge grant, it is applied by the agent, not detected mechanically. When in doubt, STOP.
+
+### Exception: Factory Grant Check
+
+A factory dev agent merges its own feature's promotion PR/MR with no typed grant when a **factory grant check** passes at the PR/MR's head. The project opts in by declaring the field **Grant check:** with the code span `oaw-factory grant check` in its `.claude-project.md` **on the PR/MR's base branch**. The grant check reads the project's standing grant and the feature's dispatch record itself, casts the approver account's approval on the PR/MR, and reads it back before it prints anything. The kit only runs it and verifies its answer. The exception is **suspended** — and only suspended — when **all** of the following hold:
+
+1. **The gate says so.** `grant-check-gate.sh check <repo_root> <owner/repo> <N> <head> <base>` exits 0 printing exactly `granted pr=<N> head=<sha> grant=<id>`, naming this PR/MR and this head. The gate **fails closed**: a declaration only in the working tree, a declaration naming any other program, the command missing, a non-zero exit, a timeout, extra or malformed output, or an answer for another PR/MR or head all leave the human STOP in place.
+2. **The precheck passed, mechanically,** by the same definition as the autochain exception's item 3, **on the exact head being merged**, with no `[waived]` or `[override]` line in the AC gate's log and no Step 3 fix-skip. The gate runs **last**, because the grant check casts the approval as a side effect: it is never run on a PR/MR whose precheck is not clean.
+3. **The ABSOLUTE prod rule still binds.** This exception never covers a tag, a release cut, a pin, a fleet install, a waiver, or anything that changes what production runs.
+
+When all hold, `/precheck` puts the gate's line on the checklist, emits `[AUTO-APPROVED: factory grant check]`, and invokes `/mmr`. Like the autochain exception, this is **enforced by `/precheck`'s detection logic (the gate script), not by agent discretion**. Until a project declares the check and `oaw-factory grant check` exists, this exception has nothing to pass and does not apply.
+
+Mechanical gate: `scripts/grant-check-gate.sh`. Procedure: `skills/precheck/SKILL.md` Step 5.
 
 ---
 
