@@ -135,6 +135,8 @@ try {
   assert.match(ci, /420s is the default; per-project/)
   assert.match(ci, /`CI wait budget` in \.claude-project\.md/)
   assert.doesNotMatch(ci, /ample headroom/)
+  // #1517: with no PR number the CI signal node looks the PR up itself, and that lookup names the wave repo
+  assert.ok(ciSignalPrompt({ ...A, prNumber: null }).includes('pr_status / pr_list (repo=org/repo)'), '#1517: the by-search lookup in the CI signal names the wave repo')
   const long = ciSignalPrompt({ ...A, prNumber: PR, ciWaitSec: 2700 })
   assert.match(long, /timeout_sec=2700 \+ poll_interval_sec=15/)
   assert.match(long, /up to ~2700s/)
