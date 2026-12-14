@@ -109,7 +109,7 @@ const mrHolds = {
   'a malformed parent': [evT([{ ...mr, parent_ids: [TIP, 'abc123'] }]), /no pipeline ran on the head/],
   'a malformed first parent': [evT([{ ...mr, parent_ids: ['abc', HEAD] }]), /no pipeline ran on the head/],
   'a non-string parent': [evT([{ ...mr, parent_ids: [TIP, 123] }]), /no pipeline ran on the head/],
-  'a non-string FIRST parent beside the head (must HOLD, never throw in the STALE message)': [evT([{ ...mr, parent_ids: [123, HEAD] }]), /no pipeline ran on the head/],
+  'a non-string FIRST parent beside the head (must HOLD, never throw)': [evT([{ ...mr, parent_ids: [123, HEAD] }]), /no pipeline ran on the head/],
   'a branch ref (not a merge-result ref) with the right parents': [evT([{ ...mr, ref: 'refs/heads/kahuna/3-P1W2' }]), /no pipeline ran on the head/],
   'a detached MR head ref with the right parents': [evT([{ ...mr, ref: 'refs/merge-requests/7/head' }]), /no pipeline ran on the head/],
   'no ref with the right parents': [evT([{ ...mr, ref: null }]), /no pipeline ran on the head/],
