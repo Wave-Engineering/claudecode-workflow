@@ -40,8 +40,8 @@ class TestFlightCiBeforeReconcile:
 
     def test_reconcile_prompt_pins_head_and_opens_no_pr(self) -> None:
         p = self._reconcile_prompt()
-        assert 'pr_merge(number=<its PR>, expected_head_sha="<its graded head>")' in p, (
-            "reconcile must merge each flight PR pinned to its graded head"
+        assert 'pr_merge(repo=${TARGET_REPO}, number=<its PR>, expected_head_sha="<its graded head>")' in p, (
+            "reconcile must merge each flight PR pinned to its graded head, in the wave's repo (#1517)"
         )
         assert "pr_create" not in p, "reconcile must not open PRs: the flight CI node does"
         assert "Merge ONLY the PRs listed above" in p
