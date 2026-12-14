@@ -258,9 +258,15 @@ placeholder stubs. The seam contracts (the interface each fill honors) live in
   `PROBE_UNAVAILABLE`, a timeout the probe's warnings or the agent's detail identify as one (best effort: a
   bare timeout body with neither is not recognisable), a fact that is not exactly `true`, and any GitHub
   project (no train fact) still HOLD. The CI signal still has to pass: the waiver removes the commutativity
-  HOLD only. The waiver changes the gate only: a train's `pr_merge`
-  reports `enrolled` with `merged:false`, which the promote step's pinned-merge check does not count as
-  landed (it lands `landed-unproven`, for a person to verify) until a train promotion is made to wait for the merge.
+  HOLD only. The promotion side is #1529 (below).
+- **#1529** — a merge-train promotion waits for the merge and pins the merged head. A train's `pr_merge`
+  returns `enrolled:true, merged:false` and the platform merges the MR itself, so the promote node now waits
+  (`pr_merge_wait`, within the CI wait budget, never re-running or re-enrolling), then reads the MR's state and
+  its head AFTER the merge. `pinnedMergeVerdict(…, { allowTrain: true })`, passed only by the promote step,
+  counts that as landed only when `enrolled` is exactly `true`, the echoed pin is the graded head, the state
+  reads `MERGED` with a well-formed merge commit, and the head read after the merge is the graded head (a head
+  that moves after enrollment drops the MR from the train). Anything missing keeps `landed-unproven` and names
+  what is missing. Reconcile's per-flight merges and a non-train `merged:true` are graded exactly as before.
 
 ## Must-preserve behaviors (§3.2)
 

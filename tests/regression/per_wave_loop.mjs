@@ -639,6 +639,30 @@ for (const [what, promo, why] of [
   })
 }
 
+// ── #1529: a merge-train promotion that waited and read MERGED at the graded head lands cleanly ──
+const TRAIN = { promoted: true, merged: false, enrolled: true, mr_ref: '#99', merge_commit_sha: MC, pinned_head_sha: 'a'.repeat(40), final_state: 'MERGED', final_head_sha: 'a'.repeat(40) }
+
+await check('#1529: an enrolled train promotion with the evidence promotes, with no landed-unproven', async () => {
+  const run = await runPerWave({ args: { ...BUDGET_ARGS_BASE, ciWaitSec: 1800 }, responder: only({ promote: TRAIN }) })
+  assert.equal(run.error, null, `the run threw: ${run.error?.stack || run.error}`)
+  assert.equal(run.result.gate, 'PASS')
+  assert.equal(run.result.integrated, true)
+  assert.equal(run.result.promoted, true)
+  assert.equal(run.result.landedUnproven, undefined)
+  assert.equal(run.result.merge_commit_sha, MC)
+  assert.match(run.calls.find((c) => c.label === 'promote').prompt.replace(/\s+/g, ' '), /timeout_sec=1800,/)
+})
+
+for (const [what, patch] of [['no final_head_sha', { final_head_sha: undefined }], ['a final head that is not the graded head', { final_head_sha: 'e'.repeat(40) }], ['a state that is not MERGED', { final_state: 'OPEN' }], ['no enrolled', { enrolled: undefined }]]) {
+  await check(`#1529: a train promotion with ${what} is still landed-unproven`, async () => {
+    const run = await runPerWave({ responder: only({ promote: { ...TRAIN, ...patch } }) })
+    assert.equal(run.error, null, String(run.error))
+    assert.equal(run.result.integrated, false)
+    assert.equal(run.result.landedUnproven, true)
+    assert.match(run.result.reason, /^landed-unproven: merged on \S+ as /)
+  })
+}
+
 await check('promote that did not merge → "did not land", not landed-unproven', async () => {
   const run = await runPerWave({ responder: only({ promote: { promoted: false, notes: 'head_moved' } }) })
   assert.equal(run.result.landedUnproven, undefined)

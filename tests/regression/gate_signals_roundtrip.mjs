@@ -527,6 +527,40 @@ try {
   assert.equal(pinnedMergeVerdict(echoed, H).landed, true, 'an echo of the graded head is merged')
   assert.equal(pinnedMergeVerdict(echoed, null).landed, false, 'no graded head: nothing was pinned to it')
   assert.equal(pinnedMergeVerdict(null, H).landed, false, 'no report is refused')
+  // #1529: a train/queue promotion lands only with ALL the evidence, and only when the caller opts in.
+  {
+    const MC = 'b'.repeat(40)
+    const train = { merged: false, enrolled: true, pinned_head_sha: H, merge_commit_sha: MC, final_state: 'MERGED', final_head_sha: H }
+    const T = { allowTrain: true }
+    const v = pinnedMergeVerdict(train, H, T)
+    assert.equal(v.landed, true); assert.match(v.reason, /merge train or queue/)
+    assert.equal(pinnedMergeVerdict(train, H).landed, false, 'the default (reconcile) path never takes the train exception')
+    assert.equal(pinnedMergeVerdict(train, H, { allowTrain: false }).landed, false)
+    for (const [what, patch, why] of [
+      ['not enrolled', { enrolled: false }, null], ['enrolled a string', { enrolled: 'true' }, null], ['enrolled missing', { enrolled: undefined }, null],
+      ['no pin echo', { pinned_head_sha: undefined }, /echo was missing/], ['another pin echo', { pinned_head_sha: 'c'.repeat(40) }, /echo was cccccccc/],
+      ['state OPEN', { final_state: 'OPEN' }, /read the state as OPEN, not MERGED/], ['state missing', { final_state: undefined }, /as nothing, not MERGED/],
+      ['state lowercase', { final_state: 'merged' }, /not MERGED/],
+      ['no merge commit', { merge_commit_sha: undefined }, /no well-formed merge_commit_sha/], ['short merge commit', { merge_commit_sha: 'abc123' }, /no well-formed merge_commit_sha/],
+      ['no final head', { final_head_sha: undefined }, /head read after the merge was missing/], ['another final head', { final_head_sha: 'd'.repeat(40) }, /was dddddddd, not the graded head/],
+    ]) {
+      const r = pinnedMergeVerdict({ ...train, ...patch }, H, T)
+      assert.equal(r.landed, false, what)
+      assert.match(r.reason, /^pr_merge did not report merged:true/, what)
+      if (why) assert.match(r.reason, why, what)
+    }
+    assert.equal(pinnedMergeVerdict({ ...train, merged: true }, H, T).landed, true, 'merged:true with the same echo is the old path')
+    assert.equal(pinnedMergeVerdict({ merged: true, merge_commit_sha: MC, pinned_head_sha: H, final_state: 'OPEN' }, H, T).landed, true, 'merged:true is graded as before whatever the train fields say')
+    assert.equal(pinnedMergeVerdict(train, null, T).landed, false, 'no graded head')
+    // the prompt
+    const pp = promotePrompt({ waveId: 'W1', kahunaBranch: 'kahuna/1-W1', integrationBase: 'main', targetRepo: 'o/r', prNumber: 9, headSha: H, ciWaitSec: 1800 }).replace(/\s+/g, ' ')
+    assert.match(pp, /enrolled:true with merged:false/); assert.match(pp, /pr_merge_wait with repo=o\/r, number=<the PR number>, timeout_sec=1800,/)
+    assert.match(pp, /anything but a merge or an ok enrollment \(enrolled:true, merged:false: a merge train or queue, handled in the TRAIN paragraph below\)/, 'step 3 does not tell the agent to STOP on an enrollment')
+    assert.match(pp, /THE TRAIN PARAGRAPH — A MERGE TRAIN OR QUEUE/)
+    assert.match(pp, /never re-run or re-enroll the merge/); assert.match(pp, /final_head_sha/); assert.match(pp, /final_state/)
+    assert.match(promotePrompt({ waveId: 'W1', kahunaBranch: 'kahuna/1-W1', integrationBase: 'main', targetRepo: 'o/r', prNumber: 9, headSha: H }).replace(/\s+/g, ' '), /timeout_sec=420,/)
+    for (const k of ['enrolled', 'final_state', 'final_head_sha']) assert.ok(k in PROMOTE_RESULT.properties, k)
+  }
   // v5.2.0 still echoes on a queue enrollment: the echo alone is not a merge.
   for (const merged of [false, undefined]) {
     const v = pinnedMergeVerdict({ ...echoed, merged, enrolled: true }, H)
