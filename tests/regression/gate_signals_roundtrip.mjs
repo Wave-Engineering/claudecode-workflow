@@ -530,7 +530,7 @@ try {
   // #1529: a train/queue promotion lands only with ALL the evidence, and only when the caller opts in.
   {
     const MC = 'b'.repeat(40)
-    const train = { merged: false, enrolled: true, pinned_head_sha: H, merge_commit_sha: MC, final_state: 'MERGED', final_head_sha: H }
+    const train = { merged: false, enrolled: true, pinned_head_sha: H, merge_commit_sha: MC, wait_merge_commit_sha: MC, final_state: 'MERGED', final_head_sha: H }
     const T = { allowTrain: true }
     const v = pinnedMergeVerdict(train, H, T)
     assert.equal(v.landed, true); assert.match(v.reason, /merge train or queue/)
@@ -542,6 +542,11 @@ try {
       ['state OPEN', { final_state: 'OPEN' }, /read the state as OPEN, not MERGED/], ['state missing', { final_state: undefined }, /as nothing, not MERGED/],
       ['state lowercase', { final_state: 'merged' }, /not MERGED/],
       ['no merge commit', { merge_commit_sha: undefined }, /no well-formed merge_commit_sha/], ['short merge commit', { merge_commit_sha: 'abc123' }, /no well-formed merge_commit_sha/],
+      // #1531: the merge commit must be agreed by two reads
+      ['no wait merge commit', { wait_merge_commit_sha: undefined }, /pr_merge_wait's own merge_commit_sha was not reported/],
+      ['short wait merge commit', { wait_merge_commit_sha: 'abc123' }, /was not reported/], ['non-hex wait merge commit', { wait_merge_commit_sha: 'z'.repeat(40) }, /was not reported/],
+      ['non-string wait merge commit', { wait_merge_commit_sha: 7 }, /was not reported/],
+      ['a different wait merge commit', { wait_merge_commit_sha: 'd'.repeat(40) }, /bbbbbbbb\) is not the one pr_merge_wait returned \(dddddddd\)/],
       ['no final head', { final_head_sha: undefined }, /head read after the merge was missing/], ['another final head', { final_head_sha: 'd'.repeat(40) }, /was dddddddd, not the graded head/],
     ]) {
       const r = pinnedMergeVerdict({ ...train, ...patch }, H, T)
@@ -559,7 +564,11 @@ try {
     assert.match(pp, /THE TRAIN PARAGRAPH — A MERGE TRAIN OR QUEUE/)
     assert.match(pp, /never re-run or re-enroll the merge/); assert.match(pp, /final_head_sha/); assert.match(pp, /final_state/)
     assert.match(promotePrompt({ waveId: 'W1', kahunaBranch: 'kahuna/1-W1', integrationBase: 'main', targetRepo: 'o/r', prNumber: 9, headSha: H }).replace(/\s+/g, ' '), /timeout_sec=420,/)
-    for (const k of ['enrolled', 'final_state', 'final_head_sha']) assert.ok(k in PROMOTE_RESULT.properties, k)
+    for (const k of ['enrolled', 'final_state', 'final_head_sha', 'wait_merge_commit_sha']) assert.ok(k in PROMOTE_RESULT.properties, k)
+    assert.match(pp, /TWO SEPARATE READS OF THE MERGE COMMIT \(#1531\)/); assert.match(pp, /into wait_merge_commit_sha/)
+    assert.match(pp, /Never copy one into the other: the gate compares them/)
+    assert.equal(pinnedMergeVerdict({ ...train, wait_merge_commit_sha: undefined }, H, { allowTrain: false }).landed, false, 'opt-in off: still the old refusal')
+    assert.equal(pinnedMergeVerdict({ merged: true, merge_commit_sha: MC, pinned_head_sha: H }, H, T).landed, true, 'merged:true needs no wait_merge_commit_sha')
   }
   // v5.2.0 still echoes on a queue enrollment: the echo alone is not a merge.
   for (const merged of [false, undefined]) {
