@@ -662,7 +662,11 @@ for (const [what, value] of [['absent', undefined], ['false', false], ['the stri
     const run = await runPerWave({ args })
     assert.equal(run.error, null, `the run threw: ${run.error?.stack || run.error}`)
     assert.ok(promptOf(run, 'flight:#1').includes(FULL_GATE_LINE), 'worker: the full gate line is intact')
+    assert.ok(flat(promptOf(run, 'flight:#1')).includes(`${FULL_GATE_LINE} The pre-push test gate + secret gate are deterministic HOOKS — they fire regardless; do not bypass.`), 'worker: the whole original step 3, both lines')
     assert.ok(promptOf(run, 'merge:').includes(FULL_SUITE_LINE), 'reconcile: the full suite is still run')
+    const kahuna = /base_ref=(\S+)/.exec(promptOf(run, 'merge:'))?.[1]
+    assert.ok(kahuna, 'reconcile names its base_ref')
+    assert.ok(flat(promptOf(run, 'merge:')).includes(`3. Run the REAL sdlc-server tools: commutativity_verify (PAIRWISE mode across this group's branches — base_ref=${kahuna} — to prove the composed diff is safe to land) ${FULL_SUITE_LINE} The flight CI node opened each PR`), 'reconcile: the whole original step 3, both lines')
     assert.ok(!promptOf(run, 'kahuna-bootstrap:').includes(BOOTSTRAP_LINE), 'bootstrap: no no-suite line')
     assert.ok(run.logs.some((l) => l.includes('[#1510] CI authoritative: false')), 'the mode is logged')
     if (value !== undefined && typeof value !== 'boolean') {
@@ -705,6 +709,14 @@ await check('flight-ci timeout: logs the CI wait budget warning and a concern, a
   assert.ok(run.logs.some((l) => l.includes('[#1510] CI wait budget 420s is shorter than this pipeline; set "CI wait budget" in .claude-project.md')), 'the warning is logged')
   assert.ok(run.result.concerns.some((c) => c.issue === 2 && /CI wait budget 420s is shorter than this pipeline/.test(c.concern)), 'and recorded as a concern')
   assert.ok(!promptOf(run, 'merge:').includes('issue #2:'), 'the timed-out flight is not handed to reconcile')
+})
+
+await check('flight-ci timeout with an invalid ciWaitSec: the warning names the budget actually waited (420s)', async () => {
+  const run = await runPerWave({
+    args: { ...DEFAULT_ARGS, ciWaitSec: '1800 s' },
+    responder: only({ 'flight-ci:#2': ciFor(2, { wait: { ok: true, final_status: 'timed_out' } }) }),
+  })
+  assert.ok(run.logs.some((l) => l.includes('[#1510] CI wait budget 420s is shorter than this pipeline')), 'names 420s, not the invalid value')
 })
 
 await check('flight-ci red (not a timeout): no budget warning', async () => {

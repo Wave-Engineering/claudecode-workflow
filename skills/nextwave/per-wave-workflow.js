@@ -777,7 +777,7 @@ function primeReconcilePrompt(built, merged) {
     ...(CI_AUTHORITATIVE
       ? built.length === 1
         ? [
-            `3. This group is ONE flight, so the composed result is exactly its branch, whose head the flight CI node already`,
+            `3. Only ONE flight is being landed this round, so the composed result is exactly its branch, whose head the flight CI node already`,
             `   graded green on the full suite: land it on that graded head and run NO local suite (#1510). Set`,
             `   suite_summary to "deferred to required CI (<the flight's CI run url, if you have it>)".`,
           ]
@@ -1062,7 +1062,7 @@ while (true) {
   // routinely outlasts the wait budget should be told so: `ciWaitSec` (#1302) is the knob, and nothing
   // else says it exists. The warning goes to the log and to the run's concerns.
   for (const b of ciBlocked.filter((x) => /final_status=timed_out/.test(String(x.reason)))) {
-    const msg = `CI wait budget ${CI_WAIT_SEC}s is shorter than this pipeline; set "CI wait budget" in .claude-project.md`
+    const msg = `CI wait budget ${ciWaitBudget(CI_WAIT_SEC)}s is shorter than this pipeline; set "CI wait budget" in .claude-project.md`
     log(`[#1510] ${msg} (flight #${b.issue})`)
     allConcerns.push({ issue: b.issue, concern: msg })
   }
