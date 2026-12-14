@@ -467,7 +467,10 @@ export function fullPipelineVerdict(ev, spec) {
   // the run must still contain every named job, each green, and a run with no parent_ids is graded as before.
   const target = ev.target_sha
   const parentsOf = (r) => (Array.isArray(r.parent_ids) && r.parent_ids.length === 2 && r.parent_ids.every(isMergeSha) ? r.parent_ids : null)
-  const secondParentIsHead = ev.runs.filter((r) => r && r.sha !== head && parentsOf(r)?.[1] === head)
+  // Only a merged-results run counts (merge-result.js rule 1: never a branch or detached run): its ref is
+  // refs/merge-requests/<n>/merge. A branch pipeline on a hand-built commit with the same parents does not.
+  const isMrMergeRef = (r) => typeof r.ref === 'string' && /^refs\/merge-requests\/\d+\/merge$/.test(r.ref)
+  const secondParentIsHead = ev.runs.filter((r) => r && r.sha !== head && isMrMergeRef(r) && parentsOf(r)?.[1] === head)
   const bound = isMergeSha(target) ? secondParentIsHead.filter((r) => parentsOf(r)[0] === target) : []
   const atHead = [...ev.runs.filter((r) => r && r.sha === head), ...bound]
   if (atHead.length === 0) {
