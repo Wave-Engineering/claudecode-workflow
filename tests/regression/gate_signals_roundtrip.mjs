@@ -791,6 +791,35 @@ try {
   ok('flightCiPrompt gathers push, PR, ci_wait_run, ci_failed_jobs and both head reads, and never merges (#1356)')
 } catch (e) { bad('flight CI (#1356)', e) }
 
+// ── #1535 / #1537: the PR-OPEN node's draft rule on a re-run, and the body's Closes lines ───────────
+try {
+  const flat = (s) => s.replace(/\s+/g, ' ')
+  const base = { ...A, targetRepoDir: '/work/alpha', planId: 'P1' }
+  const none = openPromotionPrPrompt(base)
+  // #1535: three cases, never marks anything ready, auto-merge is the one reason to re-draft a ready PR
+  const f = flat(none)
+  assert.match(f, /2\. The draft rule \(#1535\)/)
+  assert.match(f, /a\. YOU created it just now .* convert it/); assert.match(f, /b\. It already existed and is a draft: nothing to do/)
+  assert.match(f, /c\. It already existed and is READY .* LEAVE IT READY/)
+  assert.match(f, /auto-merge, merge-when-pipeline-succeeds or a merge train\/queue enrollment is already set on it, convert it to a draft/)
+  assert.match(f, /Never mark a PR ready yourself, and say in notes which case applied/)
+  assert.doesNotMatch(f, /Re-running on an already-draft PR is a no-op/, 'the old unconditional draft rule is gone')
+  assert.deepEqual(OPEN_PR_RESULT.required, ['opened']); assert.equal(OPEN_PR_RESULT.additionalProperties, false)
+  // #1537: no issues, no Closes step; with issues, one idempotent body-only step
+  for (const issues of [undefined, [], null, 'x', [0, -3, 1.5, 'a']]) assert.equal(openPromotionPrPrompt({ ...base, issues }), none, `no usable issues: ${JSON.stringify(issues)}`)
+  assert.doesNotMatch(none, /Closes #/)
+  const w = openPromotionPrPrompt({ ...base, issues: [412, 410, 410, '411'] })
+  const fw = flat(w)
+  assert.match(fw, /3\. The body's Closes lines \(#1537\)\. This wave's issues are #410, #411, #412 \(all in org\/repo\)/, 'sorted, de-duplicated, numeric')
+  assert.match(fw, /that has no line "Closes #<n>" in it \(any case\), append one line "Closes #<n>" per missing issue to the END of the body/)
+  assert.match(fw, /Edit the BODY only, never the title, the draft state or anything else/)
+  assert.match(fw, /When every issue already has its line, do nothing: this step is idempotent on a re-run/)
+  assert.match(fw, /If the edit FAILS, do not fail the PR-open/)
+  assert.ok(w.indexOf('2. The draft rule') < w.indexOf('3. The body') && w.indexOf('3. The body') < w.indexOf('Return: opened'), 'the steps come before the return')
+  assert.equal(w.replace(/\n\n3\. The body's Closes lines[\s\S]*?put the failure in notes\./, ''), none, 'removing the Closes step leaves exactly the no-issues prompt')
+  ok('openPromotionPrPrompt: a ready PR stays ready on a re-run unless auto-merge is set (#1535); the body gets one Closes line per missing wave issue (#1537)')
+} catch (e) { bad('PR-open draft rule and Closes lines (#1535/#1537)', e) }
+
 // ── #1525: ORACLE_REQUIRED is waived on a merge-train project, and only there ─────────────────────
 try {
   const T = { merge_trains_enabled: true, pipeline_must_succeed: true }

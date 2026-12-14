@@ -262,7 +262,8 @@ export function commutativityVerdict(raw) {
 // outside the plan repo got `no_artifacts` and the gate HELD. The seed step makes the plan state present
 // in the code clone first. Absent, or equal to targetRepoDir, the prompt is byte-identical to before.
 const sameDir = (a, b) => String(a).replace(/\/+$/, '') === String(b).replace(/\/+$/, '')
-export function openPromotionPrPrompt({ waveId, kahunaBranch, integrationBase, targetRepo, targetRepoDir, planId, planRepoDir }) {
+export function openPromotionPrPrompt({ waveId, kahunaBranch, integrationBase, targetRepo, targetRepoDir, planId, planRepoDir, issues = [] }) {
+  const closeIssues = [...new Set((Array.isArray(issues) ? issues : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b)
   const seed = planRepoDir && !sameDir(planRepoDir, targetRepoDir)
     ? [
         `0. SEED THE PLAN STATE (#1502). This wave runs in ${targetRepoDir}, but the wave plan lives in the plan`,
@@ -294,9 +295,27 @@ export function openPromotionPrPrompt({ waveId, kahunaBranch, integrationBase, t
     `   ${targetRepoDir}, NOT the session project. Without root it returns kahuna_branch_not_found even though`,
     `   the branch exists on the remote. If it STILL returns kahuna_branch_not_found or no_artifacts, STOP`,
     `   and return opened=false with the reason in notes (the gate will HOLD — do NOT fabricate a PR).`,
-    `2. Ensure the PR is a DRAFT (so a green CI cannot auto-merge it before the gate decides): if`,
-    `   wave_finalize did not create it as a draft, convert it (gh -R ${targetRepo} pr ready --undo <number>).`,
-    `   Re-running on an already-draft PR is a no-op.`,
+    `2. The draft rule (#1535). A DRAFT keeps a green CI from auto-merging the PR before the gate decides. Three cases:`,
+    `   a. YOU created it just now (wave_finalize made it): if it is not a draft, convert it`,
+    `      (gh -R ${targetRepo} pr ready --undo <number>).`,
+    `   b. It already existed and is a draft: nothing to do.`,
+    `   c. It already existed and is READY (an earlier gate run, or a person, readied it): LEAVE IT READY. Un-drafting it`,
+    `      only costs a person another ready step for no safety gain. The one exception: if auto-merge,`,
+    `      merge-when-pipeline-succeeds or a merge train/queue enrollment is already set on it, convert it to a draft`,
+    `      (that is the very thing the draft rule guards against) and say so in notes.`,
+    `   Never mark a PR ready yourself, and say in notes which case applied.`,
+    ...(closeIssues.length
+      ? [
+          ``,
+          `3. The body's Closes lines (#1537). This wave's issues are ${closeIssues.map((n) => `#${n}`).join(', ')} (all in ${targetRepo}).`,
+          `   Read the PR's body. For EACH issue above that has no line "Closes #<n>" in it (any case), append one line`,
+          `   "Closes #<n>" per missing issue to the END of the body, after a blank line. Edit the BODY only, never the title,`,
+          `   the draft state or anything else (gh -R ${targetRepo} pr edit <number> --body-file <file>, or sdlc-server`,
+          `   with repo=${targetRepo}; on GitLab glab mr update <iid> --description "$(cat <file>)" is a description-only edit).`,
+          `   When every issue already has its line, do nothing: this step is idempotent on a re-run. Name the issues you added`,
+          `   in notes. If the edit FAILS, do not fail the PR-open: return opened as usual and put the failure in notes.`,
+        ]
+      : []),
     ``,
     `Return: opened (true only if a PR exists for the pair), pr_number (integer), pr_ref (URL/ref),`,
     `notes (1-2 sentences; on opened=false include the reason).`,
@@ -496,12 +515,16 @@ export function fullPipelinePrompt({ waveId, kahunaBranch, integrationBase, targ
     `   is IN PROGRESS when its status is one of: created, pending, preparing, waiting_for_resource, scheduled, queued,`,
     `   in_progress, waiting, running. It is TERMINAL when it is success, failed, failure, canceled, cancelled, skipped,`,
     `   timed_out, neutral, action_required, stale or startup_failure, and it will not progress when it is manual: never`,
-    `   wait on a manual or a terminal run. If NO run for the head is in progress, skip this step. Otherwise sleep 30`,
+    `   wait on a manual or a terminal run. THE SAME WAIT applies when step 2 listed NO run for the head at all (#1536):`,
+    `   a pipeline appears a short while after a merge request is opened or a head is pushed, so an empty list so soon`,
+    `   after is not yet an answer. If NO run for the head is in progress AND at least one run for the head exists, skip`,
+    `   this step. Otherwise sleep 30`,
     `   seconds, then re-read steps 2 and 3 IN FULL (the run list, and ALL the jobs of EVERY run, since a new run may`,
-    `   have appeared and a run's jobs change as it goes), and repeat until no run for the head is in progress or the ${waitSec}s are`,
+    `   have appeared and a run's jobs change as it goes), and repeat until a run for the head exists and none is in progress, or the ${waitSec}s are`,
     `   spent. Count the time you actually slept. Report what your LAST read printed, never a status from an earlier`,
     `   read. If the budget ran out with a run still in progress, say so in notes ("waited ${waitSec}s; run #<id> still`,
-    `   <status>"): the gate then holds the wave on that run, which is correct. This wait is read-only: never start,`,
+    `   <status>"), and if it ran out with NO run for the head, say so too ("waited ${waitSec}s; no run for the head appeared"):`,
+    `   the gate then holds the wave, which is correct. This wait is read-only: never start,`,
     `   re-run, retry or cancel a pipeline, and never wait on anything but the runs for the head.`,
     `4. LAST, the head again, in case it moved while you read (after the final read of step 3b):`,
     ...head('head_sha_final'),

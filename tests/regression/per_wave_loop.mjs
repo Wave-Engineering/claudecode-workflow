@@ -97,6 +97,18 @@ await check('#1525: a WEAK verdict, or a timeout posing as ORACLE_REQUIRED, stil
   }
 })
 
+await check('#1537: the engine hands the wave\'s issues to the PR-open prompt; #1535: and it carries the draft rule', async () => {
+  const WAVE = { waveId: 'W1', planId: 'P1', targetRepo: 'Example-Org/harness-target', targetRepoDir: '/nonexistent/harness-target', mode: 'auto' }
+  const run = await runPerWave({ args: { ...WAVE, issues: [5, 3] } })
+  assert.equal(run.error, null, String(run.error))
+  const p = run.calls.find((c) => c.label === 'gate:open-pr').prompt.replace(/\s+/g, ' ')
+  assert.match(p, /This wave's issues are #3, #5 \(all in Example-Org\/harness-target\)/)
+  assert.match(p, /LEAVE IT READY/)
+  const none = await runPerWave({ args: { ...WAVE, issues: [] } })
+  const q = none.calls.find((c) => c.label === 'gate:open-pr')
+  assert.ok(!q || !/Closes lines/.test(q.prompt), 'no issues: no Closes step')
+})
+
 await check('baseline: the defaults run a clean wave end to end and integrate', async () => {
   const run = await runPerWave()
   assert.equal(run.error, null, `the run threw: ${run.error?.stack || run.error}`)
