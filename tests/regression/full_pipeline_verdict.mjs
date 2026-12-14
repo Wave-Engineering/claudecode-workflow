@@ -134,6 +134,23 @@ check('#1515/#1519: the prompt asks for the MR pipelines and the commit parents,
 })())
 check('#1515: the evidence schema accepts parent_ids', /"parent_ids"/.test(JSON.stringify(FULL_PIPELINE_EVIDENCE)))
 
+// ── #1527: the evidence agent waits (bounded, read-only) for runs still in progress ──
+{
+  const P = (extra = {}) => fullPipelinePrompt({ waveId: 'W1', kahunaBranch: 'kahuna/3-P1W2', integrationBase: 'release/0.0', targetRepo: 'acme/app', prNumber: 7, jobs: GATES, ...extra })
+  const flat = (s) => s.replace(/\s+/g, ' ')
+  const def = flat(P()), big = flat(P({ ciWaitSec: 2400 })), bad = flat(P({ ciWaitSec: 5 }))
+  check('#1527: the prompt has a bounded wait step before the final head read', /3b\. WAIT for runs still in progress \(#1527\), for at most 420 seconds/.test(def) && def.indexOf('3b. WAIT') < def.indexOf('4. LAST, the head again'))
+  check('#1527: the budget is the CI wait budget: default 420, an override is used, a bad one falls back', /at most 2400 seconds/.test(big) && /the 2400s are spent/.test(big) && /at most 420 seconds/.test(bad))
+  check('#1527: it names the in-progress and the terminal statuses, and never waits on manual', /created, pending, preparing, waiting_for_resource, scheduled, queued, in_progress, waiting, running/.test(def) && /success, failed, failure, canceled, cancelled, skipped/.test(def) && /it will not progress when it is manual: never wait on a manual or a terminal run/.test(def))
+  check('#1527: it re-reads the run list AND every run\'s jobs after a wait, and reports the last read', /re-read steps 2 and 3 IN FULL/.test(def) && /ALL the jobs of EVERY run/.test(def) && /Report what your LAST read printed, never a status from an earlier read/.test(def))
+  check('#1527: the wait is read-only and says so when the budget runs out', /never start, re-run, retry or cancel a pipeline/.test(def) && /waited 420s; run #<id> still <status>/.test(def))
+  check('#1527: the head-moved read comes after the final read', /4\. LAST, the head again, in case it moved while you read \(after the final read of step 3b\)/.test(def))
+  check('#1527: a run still running after the budget is still a HOLD, unchanged', (() => {
+    const v = fullPipelineVerdict(ev([{ ...green, jobs: [...jobs('success', GATES.slice(0, 3)), { name: GATES[3], status: 'running' }] }]), spec)
+    return v.passed === false && new RegExp(`${GATES[3]}=running`).test(v.detail)
+  })())
+}
+
 // ── a malformed arg HOLDs, never skips ──
 const badSpecs = {
   'a string': 'static-gate',

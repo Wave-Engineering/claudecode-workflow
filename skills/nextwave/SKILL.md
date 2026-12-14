@@ -244,6 +244,12 @@ placeholder stubs. The seam contracts (the interface each fill honors) live in
 - **#686** (FILLED) — rehydrate / idempotency (durable resume, worktree setup/cleanup)
 - **#687** (FILLED) — real gate signals via sdlc-server (commutativity / CI / review / trivy + promote)
 - **#688** (FILLED) — wave-status persistence (the durable resume substrate)
+- **#1527** — the `fullPipeline` signal waits for runs still in progress. After reading the pipelines for the
+  promotion head, its evidence agent re-reads them (the run list and every run's jobs) every 30 s while any
+  run for the head is still going, up to the same `ciWaitSec` budget the CI signal uses (default 420 s, cap
+  3600 s; a repo whose full gates take longer sets it higher), and reports the last read. A `manual` run is
+  never waited on, the wait never starts or re-runs a pipeline, and grading is unchanged: a job still
+  running when the budget ends HOLDs the wave, with the agent's note that the budget ran out.
 
 ## Must-preserve behaviors (§3.2)
 
