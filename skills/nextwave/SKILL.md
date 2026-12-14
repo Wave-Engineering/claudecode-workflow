@@ -264,7 +264,9 @@ placeholder stubs. The seam contracts (the interface each fill honors) live in
   (`pr_merge_wait`, within the CI wait budget, never re-running or re-enrolling), then reads the MR's state and
   its head AFTER the merge. `pinnedMergeVerdict(…, { allowTrain: true })`, passed only by the promote step,
   counts that as landed only when `enrolled` is exactly `true`, the echoed pin is the graded head, the state
-  reads `MERGED` with a well-formed merge commit, and the head read after the merge is the graded head (a head
+  reads `MERGED` with a well-formed merge commit that the wait call's own answer agrees with (#1531: two
+  separate reads, `merge_commit_sha` from the PR/MR and `wait_merge_commit_sha` from the wait, must be equal),
+  and the head read after the merge is the graded head (a head
   that moves after enrollment drops the MR from the train). Anything missing keeps `landed-unproven` and names
   what is missing. Reconcile's per-flight merges and a non-train `merged:true` are graded exactly as before.
 

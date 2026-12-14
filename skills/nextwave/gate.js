@@ -1182,14 +1182,18 @@ export function promotePrompt({ waveId, kahunaBranch, integrationBase, targetRep
     `   answer (a red pipeline, or the train dropped the MR). Never wait longer than ${waitSec}s, never re-run or re-enroll`,
     `   the merge, and never merge any other way. Once the PR reads MERGED, read it again and note the PR/MR's head`,
     `   SHA as it stands AFTER the merge (gh -R ${targetRepo} pr view <number> --json headRefOid, or GitLab's MR sha), as`,
-    `   final_head_sha, and the state you read, as final_state. If it never reaches MERGED, return promoted=false`,
+    `   final_head_sha, and the state you read, as final_state. TWO SEPARATE READS OF THE MERGE COMMIT (#1531): copy`,
+    `   the merge_commit_sha that the wait call's OWN answer returned into wait_merge_commit_sha; and, from that same`,
+    `   second read of the PR/MR (gh -R ${targetRepo} pr view <number> --json mergeCommit, or GitLab's MR merge_commit_sha),`,
+    `   take merge_commit_sha. Never copy one into the other: the gate compares them, and a difference or a missing`,
+    `   one keeps the wave unproven. If it never reaches MERGED, return promoted=false`,
     `   with the reason in notes. Copy enrolled from pr_merge's answer exactly as returned.`,
     ...step4,
     ``,
     `Return: promoted (true ONLY if the merge actually landed on ${integrationBase}), mr_ref (the PR`,
     `URL/number), merged (pr_merge's merged, as returned), pinned_head_sha (pr_merge's, as returned),`,
     `merge_commit_sha (the merge commit), enrolled (pr_merge's enrolled, as returned; leave it out if it had none),`,
-    `final_state and final_head_sha (the two reads above, when you waited on an enrolled merge; leave them out otherwise),`,
+    `final_state, final_head_sha and wait_merge_commit_sha (the reads above, when you waited on an enrolled merge; leave them out otherwise),`,
     `notes (1-2 sentences; include any error — and on error, promoted=false).`,
   ].join('\n')
 }
@@ -1205,7 +1209,8 @@ export function promotePrompt({ waveId, kahunaBranch, integrationBase, targetRep
 // train or queue returns enrolled:true, merged:false, and merges the MR itself once its pipeline passes. That
 // counts as landed only when ALL of these hold: pr_merge's `enrolled` is exactly true; the pin it echoed is the
 // graded head (the enrollment was pinned to it); the promote node waited and read the MR as MERGED
-// (`final_state`), with a well-formed merge commit; and the MR's head read AFTER the merge (`final_head_sha`)
+// (`final_state`), with a well-formed merge commit that pr_merge_wait's own answer agrees with (#1531:
+// `wait_merge_commit_sha`, a second read, must equal `merge_commit_sha`); and the MR's head read AFTER the merge (`final_head_sha`)
 // is the graded head. A head that moves after enrollment drops the MR from a train, so a MERGED MR whose head
 // is the graded head landed that head. Each missing or different piece keeps the refusal and names itself.
 export function pinnedMergeVerdict(report, gradedHead, { allowTrain = false } = {}) {
@@ -1218,6 +1223,9 @@ export function pinnedMergeVerdict(report, gradedHead, { allowTrain = false } = 
     if (typeof p !== 'string' || p !== gradedHead) return refused(`a train promotion needs the enrollment pinned to the graded head, and the echo was ${typeof p === 'string' && p ? p.slice(0, 8) : 'missing'}`)
     if (report?.final_state !== 'MERGED') return refused(`the promotion waited and read the state as ${typeof report?.final_state === 'string' && report.final_state ? report.final_state : 'nothing'}, not MERGED`)
     if (!isMergeSha(report?.merge_commit_sha)) return refused('no well-formed merge_commit_sha was reported for the train merge')
+    // #1531: the merge commit comes from two separate reads (the forge's PR/MR, and pr_merge_wait's own answer).
+    if (!isMergeSha(report?.wait_merge_commit_sha)) return refused('pr_merge_wait\'s own merge_commit_sha was not reported (wait_merge_commit_sha), so the merge commit rests on one read')
+    if (report.wait_merge_commit_sha !== report.merge_commit_sha) return refused(`the merge commit read from the PR/MR (${report.merge_commit_sha.slice(0, 8)}) is not the one pr_merge_wait returned (${report.wait_merge_commit_sha.slice(0, 8)})`)
     if (report?.final_head_sha !== gradedHead) return refused(`the head read after the merge was ${isMergeSha(report?.final_head_sha) ? report.final_head_sha.slice(0, 8) : 'missing'}, not the graded head`)
     return { landed: true, reason: `merge landed through a merge train or queue: enrolled with the pin on the graded head ${g8}, read MERGED, head still ${g8}` }
   }
@@ -1275,6 +1283,7 @@ export const PROMOTE_RESULT = {
     enrolled: { type: 'boolean' }, // #1529: pr_merge's enrolled, as returned (a merge train / queue took the merge)
     final_state: { type: 'string' }, // #1529: the PR/MR state read after waiting on an enrolled merge
     final_head_sha: { type: 'string' }, // #1529: the PR/MR head read AFTER it read MERGED
+    wait_merge_commit_sha: { type: 'string' }, // #1531: pr_merge_wait's OWN merge_commit_sha, which must equal the forge read in merge_commit_sha
     notes: { type: 'string' },
   },
 }
