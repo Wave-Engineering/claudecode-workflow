@@ -477,6 +477,58 @@ await check('#1521: a rework that returns the post-merge head (no fix applied) i
   assert.ok(wtPrompts(fixed.calls)[1].includes('"heads"') && wtPrompts(fixed.calls)[1].includes('MERGE_HEAD'), 'the setup prompt asks for heads and guards a dirty tree')
 })
 
+// ── #1546: a RESUMED rework whose fix is already pushed is not a no-op ───────────────────────────────
+// The interrupted launch pushed the fix; the re-launch merges the kahuna (a no-op or a merge commit) and reports
+// the branch head, which now IS the fix. The worker is told to return it. The post-merge head is not a base then.
+await check('#1546: a resumed rework with its own commits already on the branch reaches reconcile; a do-nothing one still halts', async () => {
+  const M = '3'.repeat(40)
+  const scenario = () => reworkScenario({ status: 'implemented', head_sha: M }, { merged: [31], needs_rework: [] }) // fresh counter per run
+  const resumed = await runPerWave({ args: RETRY_ARGS, responder: withWorktreeAnswer(scenario(), { worktrees: {}, heads: { 31: M }, own: { 31: 1 } }) })
+  assert.ok(!String(resumed.result.haltReason || '').startsWith('rework-noop'), `its own commit is on the branch: ${resumed.result.haltReason}`)
+  assert.ok(resumed.calls.some((c) => c.label === 'merge:2'), 'the resumed rework went on to reconcile')
+  assert.ok(resumed.logs.some((l) => l.startsWith('[#1546] rework #31: its branch already carries 1 commit(s) of its own')))
+  // none of its own on the branch: the same head is the merge head with nothing on top, a no-op as before
+  for (const own of [{ 31: 0 }, {}, null, { 31: '1' }, { 31: -2 }, { 31: 1.5 }]) {
+    const empty = await runPerWave({ args: RETRY_ARGS, responder: withWorktreeAnswer(scenario(), { worktrees: {}, heads: { 31: M }, own }) })
+    assertHalted(empty, 'rework-noop:#31')
+    assert.ok(empty.result.haltReason.includes('after the kahuna merge'), `own=${JSON.stringify(own)}: ${empty.result.haltReason}`)
+  }
+  // the rejected head is still a no-op, with or without its own commits reported
+  const rejected = await runPerWave({ args: RETRY_ARGS, responder: withWorktreeAnswer(reworkScenario({ status: 'implemented', head_sha: H1 }), { worktrees: {}, heads: { 31: M }, own: { 31: 1 } }) })
+  assertHalted(rejected, 'rework-noop:#31 (head 1111111 unchanged)')
+})
+
+await check('#1546: the same holds for a `reopen` rework (no rejected head to compare with)', async () => {
+  const M = '4'.repeat(40)
+  const respond = (own) => (label) => {
+    if (label === 'rehydrate') return rehydrated(ALL_MERGED)
+    if (label.startsWith('flight:#')) return { issue: 31, status: 'implemented', head_sha: M }
+    if (label === 'worktrees:31') return { worktrees: {}, heads: { 31: M }, own }
+    return HARNESS_DEFAULT
+  }
+  const resumed = await runPerWave({ args: reopenArgs([{ issue: 31, reason: LATE }]), responder: respond({ 31: 2 }) })
+  assert.equal(resumed.error, null, String(resumed.error))
+  assert.ok(!String(resumed.result.haltReason || '').startsWith('rework-noop'), String(resumed.result.haltReason))
+  assert.equal(resumed.result.gate, 'PASS'); assert.equal(resumed.result.integrated, true)
+  const empty = await runPerWave({ args: reopenArgs([{ issue: 31, reason: LATE }]), responder: respond({ 31: 0 }) })
+  assertHalted(empty, 'rework-noop:#31')
+})
+
+await check('#1546: the setup prompt asks for the rework\'s own commits, floored at the rejected head (reconcile) or the kahuna (reopen)', async () => {
+  const base = { waveId: 'W1', targetRepo: 'o/r', targetRepoDir: '/clone', kahunaBranch: 'kahuna/1-W1', group: [31, 32] }
+  const none = setupWorktreesPrompt({ ...base, reworkIssues: [31, 32] })
+  assert.ok(none.includes('Also "own"') && none.includes('rev-list --first-parent --no-merges --count <floor>..HEAD ^origin/kahuna/1-W1'), 'it asks for the count, merges and anything the kahuna already holds excluded')
+  assert.ok(none.includes('fast-forward'), 'the prompt says why: a fast-forward merge makes HEAD the kahuna tip, whose commits are not the rework\'s')
+  assert.ok(none.includes('issue #31: floor origin/kahuna/1-W1') && none.includes('issue #32: floor origin/kahuna/1-W1'), 'no rejected head: the kahuna is the floor')
+  const mixed = setupWorktreesPrompt({ ...base, reworkIssues: [31, 32], reworkHeads: { 31: H1, 32: null } })
+  assert.ok(mixed.includes(`issue #31: floor ${H1}`) && mixed.includes('issue #32: floor origin/kahuna/1-W1'), 'a rejected head is the floor for its issue only')
+  const hostile = setupWorktreesPrompt({ ...base, reworkIssues: [31], reworkHeads: { 31: 'x; rm -rf /' } })
+  assert.ok(!hostile.includes('rm -rf') && hostile.includes('issue #31: floor origin/kahuna/1-W1'), 'a non-SHA head never reaches the prompt')
+  assert.ok(!setupWorktreesPrompt({ ...base }).includes('"own"'), 'the first pass asks nothing about it')
+  const run = await runPerWave({ args: RETRY_ARGS, responder: reworkScenario({ status: 'implemented', head_sha: H2 }, { merged: [31], needs_rework: [] }) })
+  assert.ok(wtPrompts(run.calls)[1].includes(`issue #31: floor ${H1}`), 'the engine hands the head reconcile rejected')
+})
+
 await check('#1521: a malformed conflicts answer is ignored, never a throw', async () => {
   const inner = reworkScenario({ status: 'implemented', head_sha: H2 }, { merged: [31], needs_rework: [] })
   for (const bad of [{ worktrees: {}, conflicts: { 31: 'src/a.py' } }, { worktrees: {}, conflicts: { 31: [] } }, { worktrees: {}, conflicts: null }]) {

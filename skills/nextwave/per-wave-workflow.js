@@ -366,6 +366,7 @@ const WORKTREES = {
     worktrees: { type: 'object', additionalProperties: { type: 'string' } }, // { "<issue>": "<absPath>" }
     conflicts: { type: 'object', additionalProperties: { type: 'array', items: { type: 'string' } } }, // #1521: { "<issue>": [files] } a rework's kahuna merge hit
     heads: { type: 'object', additionalProperties: { type: 'string' } }, // #1521: { "<issue>": "<sha>" } a rework branch's HEAD after the merge
+    own: { type: 'object', additionalProperties: { type: 'integer' } }, // #1546: { "<issue>": n } commits of the rework's OWN already on its branch (a resumed run pushed its fix)
     notes: { type: 'string' },
   },
 }
@@ -631,7 +632,7 @@ async function persistTerminal(disposition, detail) {
 async function setupWorktrees(group) {
   const reworkIssues = group.filter((n) => reworkCtx[Number(n)] !== undefined) // #1521: their branch is merged up to the kahuna first
   const res = await agent(
-    setupWorktreesPrompt({ waveId: WAVE_ID, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR, kahunaBranch: KAHUNA_BRANCH, group, reworkIssues }),
+    setupWorktreesPrompt({ waveId: WAVE_ID, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR, kahunaBranch: KAHUNA_BRANCH, group, reworkIssues, reworkHeads: Object.fromEntries(reworkIssues.map((n) => [n, reworkCtx[Number(n)]?.head ?? null])) }),
     { label: `worktrees:${group.join(',')}`, phase: 'Flight loop', schema: WORKTREES, agentType: 'general-purpose' },
   ).catch((e) => {
     log(`[#686] setupWorktrees soft-fail (using canonical paths): ${e?.message || e}`)
@@ -645,9 +646,16 @@ async function setupWorktrees(group) {
     else delete reworkConflicts[Number(n)]
     // The merge moves the branch head. A worker that applies no fix returns THAT head, not the one reconcile
     // rejected, so isNoopRework needs it too (else a do-nothing rework would look like progress).
+    // #1546: not when the branch already carries the rework's own commits (an interrupted launch pushed its fix).
+    // Then the post-merge head IS the fix, and the worker is told to return it, so it cannot also be the no-op
+    // base. What is left to catch a do-nothing worker is its own status and the rejected head. An unreported or
+    // malformed `own` counts as none: the base stays and a no-op is still caught.
     const head = res?.heads?.[String(n)] ?? res?.heads?.[n]
-    if (typeof head === 'string' && SHA_RE.test(head)) reworkBaseHead[Number(n)] = head
+    const own = res?.own?.[String(n)] ?? res?.own?.[n]
+    const ownCommits = Number.isInteger(own) && own > 0
+    if (typeof head === 'string' && SHA_RE.test(head) && !ownCommits) reworkBaseHead[Number(n)] = head
     else delete reworkBaseHead[Number(n)]
+    if (ownCommits) log(`[#1546] rework #${n}: its branch already carries ${own} commit(s) of its own (a resumed run); the post-merge head is not a no-op base`)
   }
   const map = {}
   for (const n of group) map[n] = got[String(n)] || got[n] || wtPathFor(TARGET_REPO_DIR, WAVE_ID, n) // canonical fallback
