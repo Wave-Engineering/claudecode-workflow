@@ -131,6 +131,33 @@ try {
       assert.ok(!/undefined/.test(p), `${label} prompt must not render undefined (renamed/missing param)`)
     }
     ok('persistTerminalPrompt names the integrationBase in both branches, never `undefined` (#1052)')
+
+    // #1543: the engine hands the prompt its own fingerprint, so the agent is never asked to locate the script. An
+    // agent that was (and widened the search to `/`) walked a CephFS backup tree and a kio-fuse mount on a shared host.
+    const FP = 'abcdef0123456789abcdef0123456789'
+    const withFp = persistTerminalPrompt({ ...promoteArgs, engineFingerprint: FP })
+    assert.ok(withFp.includes(`"engine_fingerprint" to EXACTLY "${FP}"`), 'the fingerprint is handed over as a literal value')
+    for (const [label, p] of [['with a fingerprint', withFp], ['without', promotePrompt]]) {
+      assert.ok(!/locate it|PATH\/cwd|md5sum|if you can/.test(p), `${label}: no instruction to find, hash or locate a file`)
+      assert.ok(/never run find, bfs, fd, du, or a recursive grep\/rg\s+from \/ or \$HOME/.test(p), `${label}: the prompt forbids a recursive search from / or $HOME`)
+    }
+    assert.ok(promotePrompt.includes('Set "engine_fingerprint" to null'), 'no fingerprint given: the field is null')
+    for (const bogus of [null, undefined, '', '__ENGINE_FINGERPRINT__', 'ABCDEF0123456789ABCDEF0123456789', FP.slice(1), `${FP}0`, 42]) {
+      const p = persistTerminalPrompt({ ...promoteArgs, engineFingerprint: bogus })
+      assert.ok(p.includes('Set "engine_fingerprint" to null') && !p.includes('"engine_fingerprint" to EXACTLY'), `a non-hash ${JSON.stringify(bogus)} is never handed over; null instead`)
+    }
+    ok('#1543: persistTerminalPrompt hands over the engine fingerprint (or says null) and never asks the agent to find the script')
+
+    // The committed bundle carries a real fingerprint, and anyone can reproduce it: put the placeholder back and hash.
+    const bundle = readFileSync(new URL('../../skills/nextwave/per-wave-workflow.bundled.js', import.meta.url), 'utf8')
+    const m = bundle.match(/^const ENGINE_FINGERPRINT = '([0-9a-f]{32})'$/m)
+    assert.ok(m, 'the bundle stamps ENGINE_FINGERPRINT with 32 hex characters')
+    assert.ok(!bundle.includes('__ENGINE_FINGERPRINT__'), 'no placeholder is left in the bundle')
+    const { createHash } = await import('node:crypto')
+    const restored = bundle.replace(m[0], "const ENGINE_FINGERPRINT = '__ENGINE_FINGERPRINT__'")
+    assert.equal(createHash('md5').update(restored).digest('hex'), m[1], 'the fingerprint is the md5 of the bundle with the placeholder put back')
+    assert.ok(/engineFingerprint: ENGINE_FINGERPRINT/.test(bundle), 'persist:terminal is handed the constant')
+    ok('#1543: the bundle is stamped with a reproducible engine fingerprint, and persist:terminal is handed it')
   } catch (e) {
     bad('round-trip', e)
   }

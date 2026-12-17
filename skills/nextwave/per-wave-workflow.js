@@ -142,6 +142,10 @@ function parseArgs(raw) {
   throw new Error(`per-wave-workflow: \`args\` must be an object or JSON string, got ${typeof raw}.`)
 }
 const params = parseArgs(typeof args !== 'undefined' ? args : undefined) // #1: the runtime global is `args`, never `input`
+// #1543: the engine's own fingerprint. bundle.mjs replaces this placeholder with the md5 of the bundle taken with the
+// placeholder still in it. Unbundled, it stays a non-hash and persist:terminal is told to write null: the agent is
+// never asked to find the engine script.
+const ENGINE_FINGERPRINT = '__ENGINE_FINGERPRINT__'
 const WAVE_ID = params.waveId ?? 'W-?'
 const TARGET_REPO = params.targetRepo ?? 'Wave-Engineering/ccwork-testtarget' // owner/repo for gh -R scoping
 const TARGET_REPO_DIR = params.targetRepoDir ?? '/home/bakerb/sandbox/github/ccwork-testtarget' // clone the worktrees attach to
@@ -610,7 +614,7 @@ async function persistTerminal(disposition, detail) {
     persistTerminalPrompt({
       waveId: WAVE_ID, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR,
       kahunaBranch: KAHUNA_BRANCH, integrationBase: INTEGRATION_BASE,
-      disposition, detail, blob, path, trajectoryEntry,
+      disposition, detail, blob, path, trajectoryEntry, engineFingerprint: ENGINE_FINGERPRINT,
     }) + '\n' + flightdeckTee({ phase: 'Promote', label: disposition })
        + '\n' + flightdeckGateMetrics(gate), // #1026 AC5: confidence + drift from the resolved gate
     { label: `persist:terminal`, phase: 'Promote', schema: PERSIST_RESULT, agentType: 'general-purpose' },

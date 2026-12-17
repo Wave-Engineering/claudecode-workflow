@@ -167,7 +167,10 @@ export function persistIterationPrompt({ waveId, targetRepo, kahunaBranch, newly
 // in-flight campaign's records for a vocabulary improvement. What changed is what it MEANS:
 // "landed on the integration base", which the campaign loop reads through isIntegrated(). The
 // campaign's release is recorded separately, once, by the release node.
-export function persistTerminalPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch, integrationBase, disposition, detail, blob, path, trajectoryEntry }) {
+// #1543: the engine's own fingerprint is computed at build time (bundle.mjs) and handed in, so the agent never has to
+// find the engine script. 32 lowercase hex, or null (an unbundled source run, or anything else).
+export const ENGINE_FINGERPRINT_RE = /^[0-9a-f]{32}$/
+export function persistTerminalPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch, integrationBase, disposition, detail, blob, path, trajectoryEntry, engineFingerprint = null }) {
   return [
     `You are the wave-status PERSISTENCE node for wave ${waveId} of ${targetRepo}. Record the wave's`,
     `TERMINAL disposition durably + idempotently, then return. Do NOT do any other work.`,
@@ -218,9 +221,17 @@ export function persistTerminalPrompt({ waveId, targetRepo, targetRepoDir, kahun
     `         git -C ${targetRepoDir} diff --name-only ${integrationBase}...${kahunaBranch}`,
     `       and put the resulting path list (JSON array of strings) on the entry. On any git error,`,
     `       set files_touched to [] and note it — do NOT fail the step.`,
-    `    b. Compute "engine_fingerprint": the md5 of the running per-wave-workflow bundle if you can`,
-    `       locate it (e.g. md5sum of per-wave-workflow.bundled.js on PATH/cwd); else set it to null.`,
-    `       This is a CONFOUND-CONTROL annotation (engine drift mid-campaign), best-effort only.`,
+    ...(ENGINE_FINGERPRINT_RE.test(engineFingerprint || '')
+      ? [
+          `    b. Set "engine_fingerprint" to EXACTLY "${engineFingerprint}" (the engine computed it; copy it verbatim).`,
+          `       This is a CONFOUND-CONTROL annotation (engine drift mid-campaign), best-effort only.`,
+        ]
+      : [
+          `    b. Set "engine_fingerprint" to null. The engine has no fingerprint to give you.`,
+          `       This is a CONFOUND-CONTROL annotation (engine drift mid-campaign), best-effort only.`,
+        ]),
+    `       Do NOT look for the engine script, hash it, or search for it: never run find, bfs, fd, du, or a recursive grep/rg`,
+    `       from / or $HOME, or on any mount. Network and FUSE mounts make that walk unbounded (#1543).`,
     `    c. Merge a + b into this base entry (every other field verbatim), then upsert it. To avoid`,
     `       ANY shell-quoting hazard — the entry carries free-text concerns/deferrals/detail that`,
     `       routinely contain apostrophes ("doesn't", "can't"), which would break an inline '...'`,

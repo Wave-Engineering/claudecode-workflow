@@ -185,7 +185,10 @@ function persistIterationPrompt({ waveId, targetRepo, kahunaBranch, newlyMerged,
 // in-flight campaign's records for a vocabulary improvement. What changed is what it MEANS:
 // "landed on the integration base", which the campaign loop reads through isIntegrated(). The
 // campaign's release is recorded separately, once, by the release node.
-function persistTerminalPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch, integrationBase, disposition, detail, blob, path, trajectoryEntry }) {
+// #1543: the engine's own fingerprint is computed at build time (bundle.mjs) and handed in, so the agent never has to
+// find the engine script. 32 lowercase hex, or null (an unbundled source run, or anything else).
+const ENGINE_FINGERPRINT_RE = /^[0-9a-f]{32}$/
+function persistTerminalPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch, integrationBase, disposition, detail, blob, path, trajectoryEntry, engineFingerprint = null }) {
   return [
     `You are the wave-status PERSISTENCE node for wave ${waveId} of ${targetRepo}. Record the wave's`,
     `TERMINAL disposition durably + idempotently, then return. Do NOT do any other work.`,
@@ -236,9 +239,17 @@ function persistTerminalPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch
     `         git -C ${targetRepoDir} diff --name-only ${integrationBase}...${kahunaBranch}`,
     `       and put the resulting path list (JSON array of strings) on the entry. On any git error,`,
     `       set files_touched to [] and note it — do NOT fail the step.`,
-    `    b. Compute "engine_fingerprint": the md5 of the running per-wave-workflow bundle if you can`,
-    `       locate it (e.g. md5sum of per-wave-workflow.bundled.js on PATH/cwd); else set it to null.`,
-    `       This is a CONFOUND-CONTROL annotation (engine drift mid-campaign), best-effort only.`,
+    ...(ENGINE_FINGERPRINT_RE.test(engineFingerprint || '')
+      ? [
+          `    b. Set "engine_fingerprint" to EXACTLY "${engineFingerprint}" (the engine computed it; copy it verbatim).`,
+          `       This is a CONFOUND-CONTROL annotation (engine drift mid-campaign), best-effort only.`,
+        ]
+      : [
+          `    b. Set "engine_fingerprint" to null. The engine has no fingerprint to give you.`,
+          `       This is a CONFOUND-CONTROL annotation (engine drift mid-campaign), best-effort only.`,
+        ]),
+    `       Do NOT look for the engine script, hash it, or search for it: never run find, bfs, fd, du, or a recursive grep/rg`,
+    `       from / or $HOME, or on any mount. Network and FUSE mounts make that walk unbounded (#1543).`,
     `    c. Merge a + b into this base entry (every other field verbatim), then upsert it. To avoid`,
     `       ANY shell-quoting hazard — the entry carries free-text concerns/deferrals/detail that`,
     `       routinely contain apostrophes ("doesn't", "can't"), which would break an inline '...'`,
@@ -2417,6 +2428,10 @@ function parseArgs(raw) {
   throw new Error(`per-wave-workflow: \`args\` must be an object or JSON string, got ${typeof raw}.`)
 }
 const params = parseArgs(typeof args !== 'undefined' ? args : undefined) // #1: the runtime global is `args`, never `input`
+// #1543: the engine's own fingerprint. bundle.mjs replaces this placeholder with the md5 of the bundle taken with the
+// placeholder still in it. Unbundled, it stays a non-hash and persist:terminal is told to write null: the agent is
+// never asked to find the engine script.
+const ENGINE_FINGERPRINT = '2e5833d1759e8d19eda8428fa20b71db'
 const WAVE_ID = params.waveId ?? 'W-?'
 const TARGET_REPO = params.targetRepo ?? 'Wave-Engineering/ccwork-testtarget' // owner/repo for gh -R scoping
 const TARGET_REPO_DIR = params.targetRepoDir ?? '/home/bakerb/sandbox/github/ccwork-testtarget' // clone the worktrees attach to
@@ -2885,7 +2900,7 @@ async function persistTerminal(disposition, detail) {
     persistTerminalPrompt({
       waveId: WAVE_ID, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR,
       kahunaBranch: KAHUNA_BRANCH, integrationBase: INTEGRATION_BASE,
-      disposition, detail, blob, path, trajectoryEntry,
+      disposition, detail, blob, path, trajectoryEntry, engineFingerprint: ENGINE_FINGERPRINT,
     }) + '\n' + flightdeckTee({ phase: 'Promote', label: disposition })
        + '\n' + flightdeckGateMetrics(gate), // #1026 AC5: confidence + drift from the resolved gate
     { label: `persist:terminal`, phase: 'Promote', schema: PERSIST_RESULT, agentType: 'general-purpose' },
