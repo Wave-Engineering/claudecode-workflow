@@ -785,7 +785,7 @@ try {
   const spaced = flightCiVerdict({ issue: 7, blocked: true, block_reason: '  PR open failed: x' }, 7, FH, 'implemented')
   assert.match(spaced.reason, /^PR open failed: x$/, '#1545: a leading space does not turn it into a push rejection')
   assert.ok(flatFp.includes('A merged or closed one for the same branch is an earlier flight'), '#1545: a merged PR for the branch is never this flight\'s')
-  assert.ok(flatFp.includes('If pr_create answers ok:false, or errors, STOP: return blocked=true and block_reason "PR open failed: "'), '#1545: a failed open is blocked, with its error')
+  assert.ok(flatFp.includes('If pr_create answers ok:false, or errors, look ONCE') && flatFp.includes('If none does, STOP: return blocked=true and block_reason "PR open failed: "'), '#1545: a failed open is blocked, with its error')
   assert.ok(flatFp.includes('NEVER create anything (a PR or MR, an issue, a branch, a label) to see what the forge does'), '#1545: no probing by creating')
   assert.ok(fp.indexOf('PR open failed') > fp.indexOf('pr_create(repo=') && fp.indexOf('PR open failed') < fp.indexOf('pr_wait_ci('), '#1545: the failure rule sits in step 2, before the CI wait')
   const failedOpen = flightCiVerdict({ issue: 7, blocked: true, block_reason: 'PR open failed: glab_mr_view_failed no opened MR after create' }, 7, FH, 'implemented')
