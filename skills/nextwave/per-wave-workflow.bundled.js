@@ -1701,9 +1701,10 @@ function flightCiPrompt({ waveId, issue, branch, worktree, kahunaBranch, targetR
     `   base=${kahunaBranch}, draft=false), NOT as a draft, or find the open one for that branch pair with`,
     `   pr_list(repo=${targetRepo}, head=${branch}, base=${kahunaBranch}) (idempotent: never open a second). Always`,
     `   name repo=${targetRepo}: a call without it goes to the SESSION's repository, which may be another project (#1517).`,
-    `   Adopt ONLY an OPEN PR for the pair (pr_list's default state is open): a merged or closed one for the same`,
+    `   Adopt ONLY an OPEN PR for the pair: pass state=open to pr_list. A merged or closed one for the same`,
     `   branch is an earlier flight's, never this flight's, so never take its number (#1545).`,
-    `   If pr_create answers ok:false, or errors, STOP: return blocked=true and block_reason "PR open failed: " plus its`,
+    `   If pr_create answers ok:false, or errors, look ONCE for an open PR for the pair with pr_list (state=open) and`,
+    `   adopt it if one exists. If none does, STOP: return blocked=true and block_reason "PR open failed: " plus its`,
     `   code and error, verbatim. Do not retry through any CLI. NEVER create anything (a PR or MR, an issue, a branch, a`,
     `   label) to see what the forge does: probe with a read call only (#1545).`,
     `   Report its number as pr_number.`,
@@ -1774,7 +1775,7 @@ function flightCiVerdict(ev, issue, flightHead, status, rework = false) {
   if (ev.blocked === true) {
     const why = ev.block_reason || 'no reason given'
     // step 2 reports a failed PR open under its own prefix (#1545); everything else blocked is the push (step 1)
-    return out('blocked', /^PR open failed:/.test(why) ? why : `push rejected: ${why}`)
+    return out('blocked', /^\s*PR open failed:/i.test(why) ? String(why).trim() : `push rejected: ${why}`)
   }
   if (!isMergeSha(flightHead) || ev.head_sha !== flightHead || ev.head_sha_final !== flightHead) {
     return out('blocked', 'the PR head is not the head the flight returned')

@@ -780,8 +780,11 @@ try {
   assert.ok(fp.includes('a call without it goes to the SESSION'), '#1517: the prompt says why the repo is always named')
   // #1545: adopt only an OPEN PR; a failed open is reported blocked, never probed by creating anything
   const flatFp = fp.replace(/\s+/g, ' ')
-  assert.ok(flatFp.includes('Adopt ONLY an OPEN PR for the pair'), '#1545: only an open PR is adopted')
-  assert.ok(flatFp.includes('a merged or closed one for the same branch is an earlier flight'), '#1545: a merged PR for the branch is never this flight\'s')
+  assert.ok(flatFp.includes('Adopt ONLY an OPEN PR for the pair: pass state=open to pr_list'), '#1545: only an open PR is adopted, and the state is named, not left to a default')
+  assert.ok(flatFp.includes('look ONCE for an open PR for the pair with pr_list (state=open) and adopt it if one exists. If none does, STOP'), '#1545: a failed create adopts an open PR if there is one, and only then blocks')
+  const spaced = flightCiVerdict({ issue: 7, blocked: true, block_reason: '  PR open failed: x' }, 7, FH, 'implemented')
+  assert.match(spaced.reason, /^PR open failed: x$/, '#1545: a leading space does not turn it into a push rejection')
+  assert.ok(flatFp.includes('A merged or closed one for the same branch is an earlier flight'), '#1545: a merged PR for the branch is never this flight\'s')
   assert.ok(flatFp.includes('If pr_create answers ok:false, or errors, STOP: return blocked=true and block_reason "PR open failed: "'), '#1545: a failed open is blocked, with its error')
   assert.ok(flatFp.includes('NEVER create anything (a PR or MR, an issue, a branch, a label) to see what the forge does'), '#1545: no probing by creating')
   assert.ok(fp.indexOf('PR open failed') > fp.indexOf('pr_create(repo=') && fp.indexOf('PR open failed') < fp.indexOf('pr_wait_ci('), '#1545: the failure rule sits in step 2, before the CI wait')
