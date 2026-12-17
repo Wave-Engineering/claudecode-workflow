@@ -255,7 +255,10 @@ export function rehydratePrompt({ waveId, allIssues, targetRepo, targetRepoDir }
 // reused branch is stale against the kahuna (an earlier pass may have been squash-merged into it, which leaves
 // the flight's commits out of the kahuna's history), so a PR from it conflicts. Those issues get their branch
 // brought up to the kahuna's tip by a MERGE (never a rebase, reset or force-push). Empty: the prompt is unchanged.
-export function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch, group, reworkIssues = [] }) {
+// #1546: `reworkHeads` is issue → the head reconcile rejected (null for a `reopen`, which has none). It is the floor
+// for counting the rework's OWN commits: a resumed rework whose fix is already pushed has them on its branch, so
+// the post-merge head is not a no-op base for it.
+export function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch, group, reworkIssues = [], reworkHeads = {} }) {
   const root = wtRoot(targetRepoDir, waveId)
   const rework = group.filter((n) => reworkIssues.map(Number).includes(Number(n)))
   const pairs = group.map((n) => ({
@@ -313,6 +316,15 @@ export function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahuna
       ? [
           `Also "conflicts": an object mapping the string issue number to its conflicted file list, ONLY for issues whose merge conflicted (omit it or leave it {} when none did).`,
           `Also "heads": for EACH rework issue [${rework.join(', ')}], its branch's full 40-hex HEAD after STEP 2 (git -C <path> rev-parse HEAD), whether or not the merge changed anything.`,
+          `Also "own": for EACH rework issue, an integer: how many commits of the rework's OWN are already on its branch (an earlier, interrupted launch may have pushed its fix).`,
+          `  Count only commits that are not a merge and not from the kahuna: git -C <path> rev-list --first-parent --no-merges --count <floor>..HEAD, with the floor`,
+          `  for each issue as follows. A merge of the kahuna into the branch is not one, so a branch that holds only that merge counts 0.`,
+          ...pairs
+            .filter((p) => rework.map(Number).includes(Number(p.issue)))
+            .map((p) => {
+              const rejected = reworkHeads?.[Number(p.issue)] ?? reworkHeads?.[String(p.issue)]
+              return `  • issue #${p.issue}: floor ${typeof rejected === 'string' && /^[0-9a-f]{7,40}$/i.test(rejected) ? rejected : `origin/${kahunaBranch}`}`
+            }),
         ]
       : []),
   ].join('\n')

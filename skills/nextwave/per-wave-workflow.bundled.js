@@ -519,7 +519,10 @@ function rehydratePrompt({ waveId, allIssues, targetRepo, targetRepoDir }) {
 // reused branch is stale against the kahuna (an earlier pass may have been squash-merged into it, which leaves
 // the flight's commits out of the kahuna's history), so a PR from it conflicts. Those issues get their branch
 // brought up to the kahuna's tip by a MERGE (never a rebase, reset or force-push). Empty: the prompt is unchanged.
-function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch, group, reworkIssues = [] }) {
+// #1546: `reworkHeads` is issue → the head reconcile rejected (null for a `reopen`, which has none). It is the floor
+// for counting the rework's OWN commits: a resumed rework whose fix is already pushed has them on its branch, so
+// the post-merge head is not a no-op base for it.
+function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch, group, reworkIssues = [], reworkHeads = {} }) {
   const root = wtRoot(targetRepoDir, waveId)
   const rework = group.filter((n) => reworkIssues.map(Number).includes(Number(n)))
   const pairs = group.map((n) => ({
@@ -577,6 +580,15 @@ function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch,
       ? [
           `Also "conflicts": an object mapping the string issue number to its conflicted file list, ONLY for issues whose merge conflicted (omit it or leave it {} when none did).`,
           `Also "heads": for EACH rework issue [${rework.join(', ')}], its branch's full 40-hex HEAD after STEP 2 (git -C <path> rev-parse HEAD), whether or not the merge changed anything.`,
+          `Also "own": for EACH rework issue, an integer: how many commits of the rework's OWN are already on its branch (an earlier, interrupted launch may have pushed its fix).`,
+          `  Count only commits that are not a merge and not from the kahuna: git -C <path> rev-list --first-parent --no-merges --count <floor>..HEAD, with the floor`,
+          `  for each issue as follows. A merge of the kahuna into the branch is not one, so a branch that holds only that merge counts 0.`,
+          ...pairs
+            .filter((p) => rework.map(Number).includes(Number(p.issue)))
+            .map((p) => {
+              const rejected = reworkHeads?.[Number(p.issue)] ?? reworkHeads?.[String(p.issue)]
+              return `  • issue #${p.issue}: floor ${typeof rejected === 'string' && /^[0-9a-f]{7,40}$/i.test(rejected) ? rejected : `origin/${kahunaBranch}`}`
+            }),
         ]
       : []),
   ].join('\n')
@@ -2628,6 +2640,7 @@ const WORKTREES = {
     worktrees: { type: 'object', additionalProperties: { type: 'string' } }, // { "<issue>": "<absPath>" }
     conflicts: { type: 'object', additionalProperties: { type: 'array', items: { type: 'string' } } }, // #1521: { "<issue>": [files] } a rework's kahuna merge hit
     heads: { type: 'object', additionalProperties: { type: 'string' } }, // #1521: { "<issue>": "<sha>" } a rework branch's HEAD after the merge
+    own: { type: 'object', additionalProperties: { type: 'integer' } }, // #1546: { "<issue>": n } commits of the rework's OWN already on its branch (a resumed run pushed its fix)
     notes: { type: 'string' },
   },
 }
@@ -2893,7 +2906,7 @@ async function persistTerminal(disposition, detail) {
 async function setupWorktrees(group) {
   const reworkIssues = group.filter((n) => reworkCtx[Number(n)] !== undefined) // #1521: their branch is merged up to the kahuna first
   const res = await agent(
-    setupWorktreesPrompt({ waveId: WAVE_ID, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR, kahunaBranch: KAHUNA_BRANCH, group, reworkIssues }),
+    setupWorktreesPrompt({ waveId: WAVE_ID, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR, kahunaBranch: KAHUNA_BRANCH, group, reworkIssues, reworkHeads: Object.fromEntries(reworkIssues.map((n) => [n, reworkCtx[Number(n)]?.head ?? null])) }),
     { label: `worktrees:${group.join(',')}`, phase: 'Flight loop', schema: WORKTREES, agentType: 'general-purpose' },
   ).catch((e) => {
     log(`[#686] setupWorktrees soft-fail (using canonical paths): ${e?.message || e}`)
@@ -2907,9 +2920,16 @@ async function setupWorktrees(group) {
     else delete reworkConflicts[Number(n)]
     // The merge moves the branch head. A worker that applies no fix returns THAT head, not the one reconcile
     // rejected, so isNoopRework needs it too (else a do-nothing rework would look like progress).
+    // #1546: not when the branch already carries the rework's own commits (an interrupted launch pushed its fix).
+    // Then the post-merge head IS the fix, and the worker is told to return it, so it cannot also be the no-op
+    // base. What is left to catch a do-nothing worker is its own status and the rejected head. An unreported or
+    // malformed `own` counts as none: the base stays and a no-op is still caught.
     const head = res?.heads?.[String(n)] ?? res?.heads?.[n]
-    if (typeof head === 'string' && SHA_RE.test(head)) reworkBaseHead[Number(n)] = head
+    const own = res?.own?.[String(n)] ?? res?.own?.[n]
+    const ownCommits = Number.isInteger(own) && own > 0
+    if (typeof head === 'string' && SHA_RE.test(head) && !ownCommits) reworkBaseHead[Number(n)] = head
     else delete reworkBaseHead[Number(n)]
+    if (ownCommits) log(`[#1546] rework #${n}: its branch already carries ${own} commit(s) of its own (a resumed run); the post-merge head is not a no-op base`)
   }
   const map = {}
   for (const n of group) map[n] = got[String(n)] || got[n] || wtPathFor(TARGET_REPO_DIR, WAVE_ID, n) // canonical fallback
