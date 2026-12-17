@@ -517,7 +517,8 @@ await check('#1546: the same holds for a `reopen` rework (no rejected head to co
 await check('#1546: the setup prompt asks for the rework\'s own commits, floored at the rejected head (reconcile) or the kahuna (reopen)', async () => {
   const base = { waveId: 'W1', targetRepo: 'o/r', targetRepoDir: '/clone', kahunaBranch: 'kahuna/1-W1', group: [31, 32] }
   const none = setupWorktreesPrompt({ ...base, reworkIssues: [31, 32] })
-  assert.ok(none.includes('Also "own"') && none.includes('rev-list --first-parent --no-merges --count <floor>..HEAD'), 'it asks for the count, merges and the kahuna\'s own commits excluded')
+  assert.ok(none.includes('Also "own"') && none.includes('rev-list --first-parent --no-merges --count <floor>..HEAD ^origin/kahuna/1-W1'), 'it asks for the count, merges and anything the kahuna already holds excluded')
+  assert.ok(none.includes('fast-forward'), 'the prompt says why: a fast-forward merge makes HEAD the kahuna tip, whose commits are not the rework\'s')
   assert.ok(none.includes('issue #31: floor origin/kahuna/1-W1') && none.includes('issue #32: floor origin/kahuna/1-W1'), 'no rejected head: the kahuna is the floor')
   const mixed = setupWorktreesPrompt({ ...base, reworkIssues: [31, 32], reworkHeads: { 31: H1, 32: null } })
   assert.ok(mixed.includes(`issue #31: floor ${H1}`) && mixed.includes('issue #32: floor origin/kahuna/1-W1'), 'a rejected head is the floor for its issue only')

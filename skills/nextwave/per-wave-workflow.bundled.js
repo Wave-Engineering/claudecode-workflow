@@ -581,8 +581,9 @@ function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch,
           `Also "conflicts": an object mapping the string issue number to its conflicted file list, ONLY for issues whose merge conflicted (omit it or leave it {} when none did).`,
           `Also "heads": for EACH rework issue [${rework.join(', ')}], its branch's full 40-hex HEAD after STEP 2 (git -C <path> rev-parse HEAD), whether or not the merge changed anything.`,
           `Also "own": for EACH rework issue, an integer: how many commits of the rework's OWN are already on its branch (an earlier, interrupted launch may have pushed its fix).`,
-          `  Count only commits that are not a merge and not from the kahuna: git -C <path> rev-list --first-parent --no-merges --count <floor>..HEAD, with the floor`,
-          `  for each issue as follows. A merge of the kahuna into the branch is not one, so a branch that holds only that merge counts 0.`,
+          `  Count only commits that are not a merge and not from the kahuna: git -C <path> rev-list --first-parent --no-merges --count <floor>..HEAD ^origin/${kahunaBranch},`,
+          `  with the floor for each issue as follows. A merge of the kahuna into the branch is not one, and neither is a commit the kahuna already holds`,
+          `  (a fast-forward merge makes HEAD the kahuna's tip), so a branch that holds only that merge counts 0.`,
           ...pairs
             .filter((p) => rework.map(Number).includes(Number(p.issue)))
             .map((p) => {
