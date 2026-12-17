@@ -1669,7 +1669,7 @@ const FLIGHT_CI_EVIDENCE = {
         },
       },
     },
-    blocked: { type: 'boolean' }, // the push of the flight branch was rejected
+    blocked: { type: 'boolean' }, // the push of the flight branch was rejected (step 1), or the PR could not be opened (step 2, block_reason starts "PR open failed:")
     block_reason: { type: 'string' },
     already_integrated: { type: 'boolean' }, // step 0: merging the flight head into the kahuna changes nothing
     integrated_head: { type: 'string' }, // step 0: the sha that was checked
@@ -1701,6 +1701,12 @@ function flightCiPrompt({ waveId, issue, branch, worktree, kahunaBranch, targetR
     `   base=${kahunaBranch}, draft=false), NOT as a draft, or find the open one for that branch pair with`,
     `   pr_list(repo=${targetRepo}, head=${branch}, base=${kahunaBranch}) (idempotent: never open a second). Always`,
     `   name repo=${targetRepo}: a call without it goes to the SESSION's repository, which may be another project (#1517).`,
+    `   Adopt ONLY an OPEN PR for the pair: pass state=open to pr_list. A merged or closed one for the same`,
+    `   branch is an earlier flight's, never this flight's, so never take its number (#1545).`,
+    `   If pr_create answers ok:false, or errors, look ONCE for an open PR for the pair with pr_list (state=open) and`,
+    `   adopt it if one exists. If none does, STOP: return blocked=true and block_reason "PR open failed: " plus its`,
+    `   code and error, verbatim. Do not retry through any CLI. NEVER create anything (a PR or MR, an issue, a branch, a`,
+    `   label) to see what the forge does: probe with a read call only (#1545).`,
     `   Report its number as pr_number.`,
     ...head('head_sha'),
     ...noRunProbeLines({ targetRepo, next: 'step 5 (the head again), then step 6' }).map((l, i) => (i === 0 ? `3. ${l}` : `   ${l}`)),
@@ -1721,7 +1727,7 @@ function flightCiPrompt({ waveId, issue, branch, worktree, kahunaBranch, targetR
     `Do NOT merge, do NOT mark anything ready, do NOT judge: the engine grades this in code.`,
     `Return: issue (${issue}), already_integrated + integrated_head + integrated_exit (step 0), pr_number, pr_ref,`,
     `head_sha, probe and wait (step 3), merge_commit (step 3, GitLab only), failed_jobs (step 4 only), head_sha_final, target_sha,`,
-    `blocked + block_reason (step 1 only), notes (1-2 sentences). Report what you READ.`,
+    `blocked + block_reason (step 1 or step 2 only), notes (1-2 sentences). Report what you READ.`,
   ].join('\n')
 }
 
@@ -1766,7 +1772,11 @@ function flightCiVerdict(ev, issue, flightHead, status, rework = false) {
     }
     return out('blocked', 'the flight head is already in the kahuna, but the flight did not report a resume at that head: it committed nothing new')
   }
-  if (ev.blocked === true) return out('blocked', `push rejected: ${ev.block_reason || 'no reason given'}`)
+  if (ev.blocked === true) {
+    const why = ev.block_reason || 'no reason given'
+    // step 2 reports a failed PR open under its own prefix (#1545); everything else blocked is the push (step 1)
+    return out('blocked', /^\s*PR open failed:/i.test(why) ? String(why).trim() : `push rejected: ${why}`)
+  }
   if (!isMergeSha(flightHead) || ev.head_sha !== flightHead || ev.head_sha_final !== flightHead) {
     return out('blocked', 'the PR head is not the head the flight returned')
   }
