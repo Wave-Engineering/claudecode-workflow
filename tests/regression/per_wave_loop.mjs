@@ -419,6 +419,43 @@ await check('#1539: no reopen arg changes nothing; `reopen: []` and `null` are t
   }
 })
 
+// ── #1542: in a cross-repo run the wave's STATE lives in the plan repo, never the target clone ───────────────
+// The loop blob was written into the target clone and `wave-status hold-wave` ran there, where no state.json
+// exists: it exited 2 and the plan repo's state kept saying `pending` after a halt.
+await check('#1542: with a plan repo, the blob, rehydrate and the wave-status CLI all use the plan clone, not the target clone', async () => {
+  const PLAN = '/nonexistent/plan-clone'
+  const TARGET = RETRY_ARGS.targetRepoDir
+  const planned = (extra = {}) => ({ ...RETRY_ARGS, planRepoDir: PLAN, ...extra })
+  const run = await runPerWave({ args: planned(), responder: reworkScenario({ status: 'implemented', head_sha: H2 }, { merged: [31], needs_rework: [] }) })
+  const calls = (pred) => run.calls.filter(pred)
+  const persisted = calls((c) => c.label.startsWith('persist:'))
+  assert.ok(persisted.length >= 2, 'the loop persisted state')
+  for (const c of persisted) {
+    assert.ok(c.prompt.includes(`${PLAN}/.claude/status/wave-P1W2.json`), `${c.label}: the blob path is under the plan clone`)
+    assert.ok(!c.prompt.includes(`${TARGET}/.claude/status/`), `${c.label}: nothing is written under the target clone's .claude/status/`)
+  }
+  const [terminal] = terminalPrompt(run.calls)
+  assert.ok(terminal, 'a terminal persist ran')
+  assert.ok(/cd \/nonexistent\/plan-clone && wave-status (complete|hold-wave) P1W2/.test(terminal), 'complete/hold-wave runs in the plan clone')
+  assert.ok(terminal.includes(`cd ${PLAN} && wave-status trajectory-append P1W2`), 'trajectory-append runs in the plan clone')
+  assert.ok(!terminal.includes(`cd ${TARGET} &&`), 'no wave-status command runs in the target clone')
+  assert.ok(terminal.includes(`git -C ${TARGET} diff --name-only`), 'the files-touched diff is still the target clone\'s: that is where the files are')
+  const [rehydrate] = run.calls.filter((c) => c.label === 'rehydrate').map((c) => c.prompt)
+  assert.ok(rehydrate.includes(`${PLAN}/.claude/status/wave-P1W2.json`), 'rehydrate reads the plan clone')
+  assert.ok(rehydrate.includes(`read ${TARGET}/.claude/status/wave-P1W2.json instead`) && rehydrate.includes('read it only: never write there'), 'it falls back to the legacy target-clone blob, read-only')
+  // not cross-repo: absent, null, empty and equal to the target clone all leave every prompt as it was
+  const baseline = await runPerWave({ args: RETRY_ARGS, responder: reworkScenario({ status: 'implemented', head_sha: H2 }, { merged: [31], needs_rework: [] }) })
+  for (const same of [{ planRepoDir: null }, { planRepoDir: '' }, { planRepoDir: TARGET }]) {
+    const r = await runPerWave({ args: { ...RETRY_ARGS, ...same }, responder: reworkScenario({ status: 'implemented', head_sha: H2 }, { merged: [31], needs_rework: [] }) })
+    for (const label of ['rehydrate', 'persist:terminal']) {
+      const [a] = r.calls.filter((c) => c.label === label).map((c) => c.prompt)
+      const [b] = baseline.calls.filter((c) => c.label === label).map((c) => c.prompt)
+      assert.equal(a, b, `planRepoDir ${JSON.stringify(same.planRepoDir)}: the ${label} prompt is unchanged`)
+    }
+  }
+  assert.ok(!baseline.calls.find((c) => c.label === 'rehydrate').prompt.includes('instead'), 'a single-repo rehydrate has no fallback line')
+})
+
 // ── #1521: a rework branch is merged up to the kahuna first (an earlier pass was squash-merged into it) ──
 const wtPrompts = (calls) => calls.filter((c) => c.label === 'worktrees:31').map((c) => c.prompt)
 const withWorktreeAnswer = (inner, answerOnSecond) => {

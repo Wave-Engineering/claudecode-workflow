@@ -216,9 +216,13 @@ function q(s) {
 // rehydrate: read the durable blob and return the REHYDRATE loop seed. The agent reads the
 // file (cheap read-only op); the per-wave workflow seeds its loop variables from the return.
 // Cold start (no file) → all issues pending. Warm start → the persisted loop core, faithfully.
-export function rehydratePrompt({ waveId, allIssues, targetRepo, targetRepoDir }) {
-  const path = blobPath(targetRepoDir, waveId)
-  const dir = statusDir(targetRepoDir)
+// #1542: `stateRepoDir` is the clone that holds the wave's state, the plan repo in a cross-repo run (else the wave's own
+// clone, the default). An earlier engine wrote the blob into the target clone instead; that file is read as a fallback
+// when the plan repo has none, so a wave halted before the fix still resumes.
+export function rehydratePrompt({ waveId, allIssues, targetRepo, targetRepoDir, stateRepoDir = targetRepoDir }) {
+  const path = blobPath(stateRepoDir, waveId)
+  const dir = statusDir(stateRepoDir)
+  const legacy = stateRepoDir !== targetRepoDir ? blobPath(targetRepoDir, waveId) : null
   return [
     `You are the wave REHYDRATE node for wave ${waveId} of ${targetRepo}. Your ONLY job: read the durable`,
     `wave-status blob and return the loop seed so a cold-started run resumes exactly where it died (§3.3).`,
@@ -226,7 +230,12 @@ export function rehydratePrompt({ waveId, allIssues, targetRepo, targetRepoDir }
     ``,
     `STEP 1 — read the durable blob (durable resume state lives under .claude/status/, NEVER /tmp):`,
     `  Read the file: ${path}`,
-    `  (Its parent dir is ${dir}. If the file does NOT exist, this is a COLD START.)`,
+    ...(legacy
+      ? [
+          `  If that file does NOT exist, read ${legacy} instead, the place an earlier engine wrote it (read it only: never write there).`,
+          `  (Its parent dir is ${dir}. If neither file exists, this is a COLD START.)`,
+        ]
+      : [`  (Its parent dir is ${dir}. If the file does NOT exist, this is a COLD START.)`]),
     ``,
     `STEP 2 — return the loop seed:`,
     `  COLD START (file absent / empty / unparseable JSON): return`,

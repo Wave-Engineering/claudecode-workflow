@@ -230,6 +230,10 @@ const PLAN_ID = params.planId ?? null // wave plan id — wave_finalize needs it
 // #1502: the clone that holds the wave plan, when it is not this wave's clone (cross-repo feature, or a plan
 // repo that owns no wave). The PR-open node seeds the plan state from it into TARGET_REPO_DIR. Absent: no seed.
 const PLAN_REPO_DIR = params.planRepoDir ?? null
+// #1542: the clone that holds this wave's STATE (the loop blob, and what `wave-status complete|hold-wave|trajectory-append`
+// write): the plan repo when there is a separate one, else the wave's own clone. Writing it into the target clone left the
+// plan repo's state saying `pending` after a halt, and `hold-wave` (run in a clone with no state.json) exiting 2.
+const STATE_REPO_DIR = typeof PLAN_REPO_DIR === 'string' && PLAN_REPO_DIR.length > 0 ? PLAN_REPO_DIR : TARGET_REPO_DIR
 // #1504: the repo's declared full gate jobs, `{ jobs: [...], trigger?: '...' }`. Absent (undefined or null): the
 // gate weighs its four signals as before. Present, in ANY shape, it adds a fifth: a malformed value HOLDs
 // (fullPipelineVerdict), so a typo in the launch args can never turn the check off.
@@ -512,7 +516,7 @@ function flightdeckWaveBegin() {
 // resume.js parseRehydrate (unit-tested); the agent is the file read the script can't do itself.
 async function rehydrate() {
   const seed = await teeAgent(
-    rehydratePrompt({ waveId: WAVE_ID, allIssues: ALL_ISSUES, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR }) + '\n' + flightdeckWaveBegin(),
+    rehydratePrompt({ waveId: WAVE_ID, allIssues: ALL_ISSUES, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR, stateRepoDir: STATE_REPO_DIR }) + '\n' + flightdeckWaveBegin(),
     { label: 'rehydrate', phase: 'Rehydrate', schema: REHYDRATE, agentType: 'general-purpose' },
   ).catch((e) => {
     // A rehydrate failure must NOT kill the resume — degrade to cold start (re-do, never crash on
@@ -547,7 +551,7 @@ async function persistIteration(state) {
     reworkCount: state.reworkCount, reworkContext: state.reworkContext, idleRounds: state.idleRounds, groupsRun: state.groupsRun,
   })
   const newlyMerged = [...(state.newlyMerged || [])].map(Number)
-  const path = blobPath(TARGET_REPO_DIR, WAVE_ID)
+  const path = blobPath(STATE_REPO_DIR, WAVE_ID)
   await agent(
     // #1046/#1052: inCampaign moves the PLATFORM issue-close to the campaign's release node (the
     // work is not delivered until trunk is written); durable engine state is still recorded here.
@@ -580,7 +584,7 @@ async function persistTerminal(disposition, detail) {
     merged, pending, reworkCount, reworkContext: reworkCtx, idleRounds, groupsRun: groupsRunBase + groupsRun.length,
     terminal: { disposition, detail, at: null }, // `at` stamped by the persist agent at write time
   })
-  const path = blobPath(TARGET_REPO_DIR, WAVE_ID)
+  const path = blobPath(STATE_REPO_DIR, WAVE_ID)
   // #748 — the wave's terminal entry for the durable cross-wave trajectory (the #745/#750
   // judgment seed). The SCRIPT authors every field it already knows (reliable, no agent
   // guesswork); the persist agent adds ONLY the two shell-derived catalog fields
@@ -612,7 +616,7 @@ async function persistTerminal(disposition, detail) {
     // label==='promoted'); `held` is a plain step. Keyed on AID (the campaign),
     // so it lands on the same card as the activity_start denominator.
     persistTerminalPrompt({
-      waveId: WAVE_ID, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR,
+      waveId: WAVE_ID, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR, stateRepoDir: STATE_REPO_DIR,
       kahunaBranch: KAHUNA_BRANCH, integrationBase: INTEGRATION_BASE,
       disposition, detail, blob, path, trajectoryEntry, engineFingerprint: ENGINE_FINGERPRINT,
     }) + '\n' + flightdeckTee({ phase: 'Promote', label: disposition })
