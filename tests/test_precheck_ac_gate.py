@@ -451,6 +451,61 @@ def test_override_marker_passes_and_is_listed(tmp_path):
     assert f"[override] {tmp_path / 'body.md'}:1 {line}" in r.stdout
 
 
+# #1556: "recorded on <issue> after the merge (record-only; ...)" is bookkeeping, not a
+# criterion. Only a P1/P2 phrase DIRECTLY followed by `(record-only` is exempt.
+RECORD_ONLY_TAIL = "The live run is recorded on tracker#18 after the merge (record-only; it does not hold the merge)."
+
+
+@pytest.mark.parametrize("head", [
+    "The story's tests show that seeding an SCC leaves every image it had before the seed.",
+    "A unit test asserts the retry.",
+])
+@pytest.mark.parametrize("shape", ["box", "item", "row"])
+def test_record_only_clause_passes_and_is_listed(tmp_path, head, shape):
+    text = f"{head} {RECORD_ONLY_TAIL}"
+    line = {"box": f"- [ ] {text}", "item": f"- {text}", "row": f"| {text} | tests/x.py |"}[shape]
+    body = f"{line}\n" if shape == "box" else _ac(line)
+    r = _run("lint", _file(tmp_path, body))
+    assert r.returncode == 0, r.stdout
+    assert r.stdout.count("[record-only]") == 1
+    assert "[post-merge]" not in r.stdout
+
+
+def test_record_only_post_install_form_passes(tmp_path):
+    r = _run("lint", _file(tmp_path, "- [ ] The run is logged post-install (record-only; not a merge condition)\n"))
+    assert r.returncode == 0, r.stdout
+    assert r.stdout.count("[record-only]") == 1
+
+
+@pytest.mark.parametrize("line", [
+    # a trigger phrase outside the clause still flags
+    "After the merge, the fleet shows it. " + RECORD_ONLY_TAIL,
+    "CI is green on main (record-only)",
+    "the service is deployed (record-only)",
+    "the release is tagged v1.2 (record-only)",
+    # not a parenthetical, so not the form
+    "The live run is recorded after the merge, record-only",
+    "The live run is recorded after the merge; record-only",
+    # a parenthetical that does not directly follow the phrase
+    "It is recorded after the merge and then (record-only) noted",
+    "It is recorded after the merge (the fleet) (record-only)",
+    # the clause exempts P1/P2 only: another id on the same line still reads it
+    "The fix is released and recorded after the merge (record-only)",
+    "The live server shows it, recorded after the merge (record-only)",
+])
+def test_record_only_is_not_a_blanket_exemption(tmp_path, line):
+    r = _run("lint", _file(tmp_path, f"- [ ] {line}\n"))
+    assert r.returncode == 2, r.stdout
+    assert "[post-merge]" in r.stdout
+
+
+def test_record_only_clause_does_not_hide_an_override_or_waiver(tmp_path):
+    ov = f"- [ ] CI is green on main. {RECORD_ONLY_TAIL} <!-- ac-gate: pre-merge -->"
+    r = _run("lint", _file(tmp_path, f"{ov}\n"))
+    assert r.returncode == 0, r.stdout
+    assert "[override]" in r.stdout and "[record-only]" in r.stdout
+
+
 def test_waived_post_merge_line_passes_the_lint(tmp_path):
     r = _run("lint", _file(tmp_path, f"- [ ] All story PRs merged clean — {WAIVER}\n"))
     assert r.returncode == 0, r.stdout
