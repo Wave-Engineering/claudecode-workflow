@@ -2509,7 +2509,7 @@ const params = parseArgs(typeof args !== 'undefined' ? args : undefined) // #1: 
 // #1543: the engine's own fingerprint. bundle.mjs replaces this placeholder with the md5 of the bundle taken with the
 // placeholder still in it. Unbundled, it stays a non-hash and persist:terminal is told to write null: the agent is
 // never asked to find the engine script.
-const ENGINE_FINGERPRINT = 'ce747508c0a6777ff2d828fcb30ef007'
+const ENGINE_FINGERPRINT = '532e0e9ffb34410bc284043bb53b57f7'
 const WAVE_ID = params.waveId ?? 'W-?'
 const TARGET_REPO = params.targetRepo ?? 'Wave-Engineering/ccwork-testtarget' // owner/repo for gh -R scoping
 const TARGET_REPO_DIR = params.targetRepoDir ?? '/home/bakerb/sandbox/github/ccwork-testtarget' // clone the worktrees attach to
@@ -3352,8 +3352,13 @@ const kahunaBootstrap = await agent(
     `   the base may simply have advanced since the branch was cut, and the gate's commutativity +`,
     `   merge-result CI signals are what adjudicate a genuinely divergent base).`,
     `3. Otherwise (the server has no such branch) cut it from the integration base and publish it. A LOCAL branch of`,
-    `   that name left from an earlier run, with no remote counterpart, is stale: delete it first, only now that the`,
-    `   server has said the branch is absent (git -C ${TARGET_REPO_DIR} branch -D ${KAHUNA_BRANCH}; skip it when there is none).`,
+    `   that name left from an earlier run, with no remote counterpart, is stale and must be cleared out of the way, but`,
+    `   NEVER deleted: the server may be missing it for a reason other than a promotion, and the local branch could then`,
+    `   be the only copy. Only now that the server has said the branch is absent, and only when a local one exists:`,
+    `     s=$(git -C ${TARGET_REPO_DIR} rev-parse --short=7 refs/heads/${KAHUNA_BRANCH})`,
+    `     git -C ${TARGET_REPO_DIR} branch -m ${KAHUNA_BRANCH} stale/${KAHUNA_BRANCH}-$s`,
+    `   and say in notes that you moved it and to what. If the rename fails (the branch is checked out here or in another`,
+    `   worktree), return ready:false with the error: do not improvise.`,
     `     git -C ${TARGET_REPO_DIR} branch ${KAHUNA_BRANCH} origin/${INTEGRATION_BASE}`,
     `     git -C ${TARGET_REPO_DIR} push -u origin ${KAHUNA_BRANCH}`,
     `   The base is ${INTEGRATION_BASE} — NEVER the protected branch (${PROTECTED_BRANCH}) when those`,
@@ -3363,7 +3368,7 @@ const kahunaBootstrap = await agent(
     `     git -C ${TARGET_REPO_DIR} ls-remote --exit-code --heads origin refs/heads/${KAHUNA_BRANCH}`,
     `   Then check the tracking ref agrees with it:`,
     `     git -C ${TARGET_REPO_DIR} rev-parse refs/remotes/origin/${KAHUNA_BRANCH}`,
-    `   head_sha is the server's sha. If the two differ, or the tracking ref is missing, run`,
+    `   head_sha is the server's sha: the FIRST whitespace-separated field of the ls-remote line, not the whole line. If the two differ, or the tracking ref is missing, run`,
     `   git -C ${TARGET_REPO_DIR} fetch --prune origin once and compare again; if they still differ, return ready:false.`,
     ``,
     `Return ready:true ONLY if step 4's ls-remote printed a sha and the tracking ref agrees. If the branch could not be established, return`,

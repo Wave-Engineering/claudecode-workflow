@@ -315,9 +315,12 @@ class TestKahunaBootstrap:
         assert "exit 2 = it does not" in p and "any other exit" in p, "an unreadable server is ready:false, never a guess"
         assert "rev-parse refs/remotes/origin/${KAHUNA_BRANCH}" in p, "the tracking ref stays as a cross-check"
         assert "head_sha is the server's sha" in p, "the reported sha is the server's"
-        assert "branch -D ${KAHUNA_BRANCH}" in p and "server has said the branch is absent" in p, (
-            "a stale local branch is deleted only after the server says the remote branch is absent"
+        assert "branch -D" not in p, "a stale local branch is never deleted: it may be the only copy"
+        assert "branch -m ${KAHUNA_BRANCH} stale/${KAHUNA_BRANCH}-$s" in p and "server has said the branch is absent" in p, (
+            "a stale local branch is renamed aside, and only after the server says the remote branch is absent"
         )
+        assert "If the rename fails" in p and "ready:false" in p, "a rename that fails is ready:false, not an improvisation"
+        assert "FIRST whitespace-separated field" in p, "head_sha is the sha field of the ls-remote line"
 
     def test_bootstrap_requires_a_verified_sha(self) -> None:
         # `head_sha` is optional in the schema, so a schema-valid `{ready: true}` carrying no sha would

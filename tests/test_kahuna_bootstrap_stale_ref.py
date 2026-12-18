@@ -9,6 +9,7 @@ text is pinned in test_per_wave_workflow_contract.py) against real repositories.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -22,7 +23,7 @@ _ENV = {
     "GIT_COMMITTER_EMAIL": "t@example.com",
     "GIT_CONFIG_GLOBAL": "/dev/null",
     "GIT_CONFIG_SYSTEM": "/dev/null",
-    "PATH": "/usr/bin:/bin:/usr/local/bin",
+    "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
 }
 
 
@@ -100,8 +101,8 @@ def test_unreadable_server_is_neither_present_nor_absent(repos: dict[str, Path],
     assert out.returncode not in (0, 2), f"an unreadable server must not read as absent (exit {out.returncode})"
 
 
-def test_a_stale_local_branch_blocks_the_cut_until_it_is_deleted(repos: dict[str, Path]) -> None:
-    _publish_kahuna(repos)
+def test_a_stale_local_branch_is_moved_aside_never_deleted(repos: dict[str, Path]) -> None:
+    old = _publish_kahuna(repos)
     target = repos["target"]
     git(target, "fetch", "origin")
     git(target, "branch", KAHUNA, f"origin/{KAHUNA}")  # left from the earlier run
@@ -111,7 +112,10 @@ def test_a_stale_local_branch_blocks_the_cut_until_it_is_deleted(repos: dict[str
 
     blocked = git(target, "branch", KAHUNA, "origin/main", check=False)
     assert blocked.returncode != 0, "the cut fails on a leftover local branch"
-    git(target, "branch", "-D", KAHUNA)
+    # the bootstrap's step 3: rename it aside, keeping its commits reachable
+    s = git(target, "rev-parse", "--short=7", f"refs/heads/{KAHUNA}").stdout.strip()
+    git(target, "branch", "-m", KAHUNA, f"stale/{KAHUNA}-{s}")
+    assert git(target, "rev-parse", f"refs/heads/stale/{KAHUNA}-{s}").stdout.strip() == old, "the old tip is still there"
     git(target, "branch", KAHUNA, "origin/main")
     git(target, "push", "-q", "-u", "origin", KAHUNA)
     server = _server_has(target)
