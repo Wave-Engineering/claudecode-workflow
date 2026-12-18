@@ -151,15 +151,19 @@ export const issueBranchFor = (waveId, n, { type, slug } = {}) => {
 // Setup (§4.2 + the §4.3 setup-sweep): for ONE issue, the idempotent create sequence.
 // `branchExists` lets the caller (or test) pick the reuse path vs the create path:
 //   - branch exists (resume): `git worktree add <path> <branch>` — REUSE, never -b.
-//   - branch absent (fresh):  `git worktree add <path> -b <branch> origin/<kahuna>`.
+//   - branch absent locally but PUSHED (`remoteExists`, #1554): `git worktree add <path> -b <branch> origin/<branch>`
+//     — ADOPT the pushed branch; a fresh cut would write another history that the server refuses (non-fast-forward).
+//   - branch absent everywhere (fresh): `git worktree add <path> -b <branch> origin/<kahuna>`.
 // Either way a `prune` precedes so a stale registration from a crash doesn't block the add.
-export function worktreeSetupCmds({ targetRepoDir, waveId, kahunaBranch, issue, branchExists }) {
+export function worktreeSetupCmds({ targetRepoDir, waveId, kahunaBranch, issue, branchExists, remoteExists = false }) {
   const path = wtPathFor(targetRepoDir, waveId, issue)
   const branch = issueBranchFor(waveId, issue)
   const g = `git -C ${q(targetRepoDir)}`
   const add = branchExists
     ? `${g} worktree add ${q(path)} ${q(branch)}` // reuse existing branch on resume (NEVER -b)
-    : `${g} worktree add ${q(path)} -b ${q(branch)} ${q(`origin/${kahunaBranch}`)}`
+    : remoteExists
+      ? `${g} worktree add ${q(path)} -b ${q(branch)} ${q(`origin/${branch}`)}` // adopt the pushed branch (#1554)
+      : `${g} worktree add ${q(path)} -b ${q(branch)} ${q(`origin/${kahunaBranch}`)}`
   return [
     `${g} worktree prune`, // crash recovery: drop stale registrations before (re)attaching
     add,
@@ -276,7 +280,10 @@ export function rehydratePrompt({ waveId, allIssues, targetRepo, targetRepoDir, 
 // #1546: `reworkHeads` is issue → the head reconcile rejected (null for a `reopen`, which has none). It is the floor
 // for counting the rework's OWN commits: a resumed rework whose fix is already pushed has them on its branch, so
 // the post-merge head is not a no-op base for it.
-export function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch, group, reworkIssues = [], reworkHeads = {} }) {
+// #1554: `reopenIssues` is the subset of reworkIssues that are a `reopen` (an issue that merged, then got a late finding):
+// they never adopt a pushed flight branch, whose work already merged.
+export function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch, group, reworkIssues = [], reworkHeads = {}, reopenIssues = [] }) {
+  const reopen = (reopenIssues ?? []).map(Number)
   const root = wtRoot(targetRepoDir, waveId)
   const rework = group.filter((n) => reworkIssues.map(Number).includes(Number(n)))
   const pairs = group.map((n) => ({
@@ -294,14 +301,27 @@ export function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahuna
     `  dirs under ${targetRepoDir}/.claude/.worktrees/ whose stem is NOT wave-${safeWaveId(waveId)} (the`,
     `  CURRENT wave's dir is PRESERVED + re-attached, not swept). Run: git -C ${targetRepoDir} worktree prune.`,
     ``,
-    `STEP 1 — per issue, create-or-reuse (idempotent, §4.2). For EACH issue below, in order:`,
-    ...pairs.map(
-      (p) =>
+    `STEP 1 — per issue, create-or-reuse-or-adopt (idempotent, §4.2). First, ONCE: git -C ${targetRepoDir} fetch --prune origin`,
+    `  If that fetch fails, no issue below that needs the server can be set up: treat it as the "any other exit" case for each of them.`,
+    `  Then for EACH issue below, in order:`,
+    ...pairs.map((p) => {
+      const head =
         `  • issue #${p.issue}: branch ${p.branch}, path ${p.path}.\n` +
         `      If ${p.path} is ALREADY a registered worktree → reuse it as-is (no-op).\n` +
-        `      Else if branch ${p.branch} ALREADY exists → git -C ${targetRepoDir} worktree add ${p.path} ${p.branch}  (REUSE the branch — NEVER -b).\n` +
-        `      Else (fresh) → git -C ${targetRepoDir} worktree add ${p.path} -b ${p.branch} origin/${kahunaBranch}.`,
-    ),
+        `      Else if branch ${p.branch} ALREADY exists locally → git -C ${targetRepoDir} worktree add ${p.path} ${p.branch}  (REUSE the branch — NEVER -b).\n`
+      // #1554 review: a reopened issue's earlier branch was merged into the kahuna, so a pushed copy of it (a
+      // failed remote delete) is stale work, never to be adopted. It keeps the old fresh cut.
+      if (reopen.includes(Number(p.issue))) {
+        return head + `      Else (fresh) → git -C ${targetRepoDir} worktree add ${p.path} -b ${p.branch} origin/${kahunaBranch}.  (A REOPENED issue never adopts a pushed branch: its earlier work already merged.)`
+      }
+      return (
+        head +
+        `      Else ask the SERVER whether the flight branch is already pushed (#1554): git -C ${targetRepoDir} ls-remote --exit-code --heads origin refs/heads/${p.branch}\n` +
+        `        exit 0 → ADOPT it: git -C ${targetRepoDir} worktree add ${p.path} -b ${p.branch} origin/${p.branch}  (an earlier run pushed work; a fresh cut would write another history and its push would be refused).\n` +
+        `        exit 2 → (fresh) git -C ${targetRepoDir} worktree add ${p.path} -b ${p.branch} origin/${kahunaBranch}.\n` +
+        `        any other exit (the server could not be read) → create nothing for this issue, leave it out of "worktrees", and list it under "blocked" as {issue, reason} with the error. Never guess and never cut fresh.`
+      )
+    }),
     ``,
     ...(rework.length
       ? [
@@ -330,6 +350,8 @@ export function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahuna
     ``,
     `Return: a "worktrees" object mapping each issue number (as a string key) to its ABSOLUTE worktree path,`,
     `e.g. ${JSON.stringify(Object.fromEntries(pairs.map((p) => [String(p.issue), p.path])))}.`,
+    `Also "blocked" (#1554): an array of {issue, reason}, ONLY for an issue you could not set up because the server could not be read.`,
+    `  The wave halts on any entry, so never put an issue there that you did set up, and never leave one out of both lists. Omit it, or [], when none.`,
     ...(rework.length
       ? [
           `Also "conflicts": an object mapping the string issue number to its conflicted file list, ONLY for issues whose merge conflicted (omit it or leave it {} when none did).`,
