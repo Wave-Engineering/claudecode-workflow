@@ -581,8 +581,36 @@ await check('#1554: worktree setup adopts a flight branch the server already has
     const order = ['reuse it as-is', 'ALREADY exists locally', `ls-remote --exit-code --heads origin refs/heads/${branch}`, `exit 0 → ADOPT it: git -C /clone worktree add /clone/.claude/.worktrees/wave-W1/issue-${n} -b ${branch} origin/${branch}`, 'exit 2 → (fresh) git -C /clone worktree add', `-b ${branch} origin/kahuna/1-W1`, 'any other exit']
     let at = -1
     for (const part of order) { const j = block.indexOf(part, at + 1); assert.ok(j > at, `#${n}: "${part}" is there, in order`); at = j }
-    assert.ok(block.includes('never cut fresh') && block.includes('leave it out of the returned map'), 'an unreadable server cuts nothing')
+    assert.ok(block.includes('never cut fresh') && block.includes('list it under "blocked"'), 'an unreadable server cuts nothing and is reported as blocked')
   }
+})
+
+await check('#1554: a reopened issue never adopts a pushed branch; the prompt asks for `blocked`, and a failed fetch is the same case', async () => {
+  const base = { waveId: 'W1', targetRepo: 'o/r', targetRepoDir: '/clone', kahunaBranch: 'kahuna/1-W1', group: [31, 32] }
+  const p = setupWorktreesPrompt({ ...base, reworkIssues: [32], reopenIssues: [32] })
+  const at31 = p.indexOf('issue #31: branch'), at32 = p.indexOf('issue #32: branch'), end = p.indexOf('STEP 2')
+  assert.ok(p.slice(at31, at32).includes('ls-remote --exit-code --heads origin refs/heads/chore/31-W1-flight'), 'an ordinary issue asks the server')
+  const reopened = p.slice(at32, end)
+  assert.ok(!reopened.includes('ls-remote') && !reopened.includes('ADOPT'), 'a reopened issue does not adopt')
+  assert.ok(reopened.includes('(fresh) → git -C /clone worktree add') && reopened.includes('A REOPENED issue never adopts'), 'it keeps the fresh cut, and says why')
+  const rework = setupWorktreesPrompt({ ...base, reworkIssues: [32] }) // a rejected-head rework (not a reopen) adopts like any other
+  assert.ok(rework.slice(rework.indexOf('issue #32: branch'), rework.indexOf('STEP 2')).includes('ADOPT'), 'a plain rework adopts')
+  assert.ok(p.includes('If that fetch fails, no issue below that needs the server can be set up'), 'a failed fetch is handled')
+  assert.ok(p.includes('list it under "blocked" as {issue, reason}') && p.includes('Also "blocked" (#1554)'), 'the unreadable-server case is the explicit blocked list')
+})
+
+await check('#1554: an issue the setup node lists under `blocked` halts the wave before any flight, naming the issue and the reason', async () => {
+  const run = await runPerWave({ responder: only({ 'worktrees:*': { worktrees: {}, blocked: [{ issue: 1, reason: 'ls-remote: could not resolve host' }] } }) })
+  assertHalted(run, 'worktree-setup-blocked:#1 (ls-remote: could not resolve host)')
+  assert.ok(!run.calls.some((c) => c.label.startsWith('flight')), 'no flight was dispatched into a worktree that was never set up')
+  assert.ok(run.logs.some((l) => l.startsWith('[#1554] worktree setup blocked')), 'logged')
+  assert.ok(String(run.result.reason).includes('before dispatching any group'), `a first-group halt says nothing launched: ${run.result.reason}`)
+})
+
+await check('#1554: an issue left out of `worktrees` without a `blocked` entry still gets the canonical path (a forgetful node is not a block)', async () => {
+  const run = await runPerWave({ responder: only({ 'worktrees:*': { worktrees: {} } }) })
+  assert.equal(run.error, null, String(run.error))
+  assert.equal(run.result.integrated, true)
 })
 
 await check('#1521: a rework that returns the post-merge head (no fix applied) is a no-op, not progress', async () => {

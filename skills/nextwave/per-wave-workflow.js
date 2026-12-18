@@ -384,6 +384,7 @@ const WORKTREES = {
     conflicts: { type: 'object', additionalProperties: { type: 'array', items: { type: 'string' } } }, // #1521: { "<issue>": [files] } a rework's kahuna merge hit
     heads: { type: 'object', additionalProperties: { type: 'string' } }, // #1521: { "<issue>": "<sha>" } a rework branch's HEAD after the merge
     own: { type: 'object', additionalProperties: { type: 'integer' } }, // #1546: { "<issue>": n } commits of the rework's OWN already on its branch (a resumed run pushed its fix)
+    blocked: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['issue', 'reason'], properties: { issue: { type: 'integer' }, reason: { type: 'string' } } } }, // #1554: an issue that could not be set up because the server could not be read
     notes: { type: 'string' },
   },
 }
@@ -649,7 +650,7 @@ async function persistTerminal(disposition, detail) {
 async function setupWorktrees(group) {
   const reworkIssues = group.filter((n) => reworkCtx[Number(n)] !== undefined) // #1521: their branch is merged up to the kahuna first
   const res = await agent(
-    setupWorktreesPrompt({ waveId: WAVE_ID, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR, kahunaBranch: KAHUNA_BRANCH, group, reworkIssues, reworkHeads: Object.fromEntries(reworkIssues.map((n) => [n, reworkCtx[Number(n)]?.head ?? null])) }),
+    setupWorktreesPrompt({ waveId: WAVE_ID, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR, kahunaBranch: KAHUNA_BRANCH, group, reworkIssues, reworkHeads: Object.fromEntries(reworkIssues.map((n) => [n, reworkCtx[Number(n)]?.head ?? null])), reopenIssues: reworkIssues.filter((n) => String(reworkCtx[Number(n)]?.reason ?? '').startsWith(REOPEN_PREFIX)) }),
     { label: `worktrees:${group.join(',')}`, phase: 'Flight loop', schema: WORKTREES, agentType: 'general-purpose' },
   ).catch((e) => {
     log(`[#686] setupWorktrees soft-fail (using canonical paths): ${e?.message || e}`)
@@ -674,10 +675,14 @@ async function setupWorktrees(group) {
     else delete reworkBaseHead[Number(n)]
     if (ownCommits) log(`[#1546] rework #${n}: its branch already carries ${own} commit(s) of its own (a resumed run); the post-merge head is not a no-op base`)
   }
+  // #1554: an issue the node could not set up (the server could not be read) is reported under `blocked`, never
+  // inferred from a missing path: the canonical fallback below is for a node that answered nothing or forgot a path.
+  const blocked = (Array.isArray(res?.blocked) ? res.blocked : []).filter((b) => b && Number.isInteger(Number(b.issue)) && group.map(Number).includes(Number(b.issue)))
   const map = {}
   for (const n of group) map[n] = got[String(n)] || got[n] || wtPathFor(TARGET_REPO_DIR, WAVE_ID, n) // canonical fallback
-  log(`[#686] worktrees ready — group [${group.join(', ')}] → ${WT_ROOT}/issue-<n>`)
-  return map
+  if (blocked.length) log(`[#1554] worktree setup blocked: ${blocked.map((b) => `#${b.issue} (${String(b.reason).slice(0, 160)})`).join(', ')}`)
+  else log(`[#686] worktrees ready — group [${group.join(', ')}] → ${WT_ROOT}/issue-<n>`)
+  return { map, blocked }
 }
 
 // SEAM #686 — per-merge cleanup (FILLED). 4-point sequence per just-merged issue (§4.3):
@@ -800,7 +805,7 @@ function workerPrompt(n, worktree, rework = null) {
   return [
     `You are a FLIGHT worker for issue #${n} of ${TARGET_REPO}, wave ${WAVE_ID}.`,
     `Working directory: ${worktree} (handed to you — do NOT create your own worktree). Branch: ${branch}`,
-    `(already checked out, based on origin/${KAHUNA_BRANCH}). Your branch lands on ${KAHUNA_BRANCH} through`,
+    `(already checked out: cut from origin/${KAHUNA_BRANCH}, or the branch an earlier run already pushed, #1554). Your branch lands on ${KAHUNA_BRANCH} through`,
     `the flight CI node, which opens its PR and grades its CI, and Prime(reconcile), which merges it — NEVER`,
     `${INTEGRATION_BASE}${IN_CAMPAIGN ? ` (this wave's integration base)` : ''} and NEVER ${PROTECTED_BRANCH} (the trunk).`,
     ``,
@@ -1167,7 +1172,10 @@ while (true) {
   log(`Group ${groupsRunBase + groupsRun.length + 1}: building [${group.join(', ')}] (dispatch: ${DISPATCH}; planned: [${planned.join(', ')}]; merged: [${[...merged].join(', ') || 'none'}])`)
 
   // ── SETUP: await a single worktree-creation step BEFORE parallel() (race-safe, §4.2) ──
-  const wtMap = await setupWorktrees(group) // SEAM #686 (idempotent)
+  const { map: wtMap, blocked: wtBlocked } = await setupWorktrees(group) // SEAM #686 (idempotent)
+  // #1554: no flight is dispatched into a worktree the node could not set up. HOLD with the reason, before
+  // anything launched (so `exitedBeforeDispatch` stays true when this is the first group).
+  if (wtBlocked.length) { halt = `worktree-setup-blocked:${wtBlocked.map((b) => `#${b.issue} (${String(b.reason).slice(0, 160)})`).join(', ')}`; break }
   groupsDispatched++
 
   // ── RUN group issues in PARALLEL (isolated workers; intra-flight fixes inside) ──

@@ -567,7 +567,10 @@ function rehydratePrompt({ waveId, allIssues, targetRepo, targetRepoDir, stateRe
 // #1546: `reworkHeads` is issue → the head reconcile rejected (null for a `reopen`, which has none). It is the floor
 // for counting the rework's OWN commits: a resumed rework whose fix is already pushed has them on its branch, so
 // the post-merge head is not a no-op base for it.
-function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch, group, reworkIssues = [], reworkHeads = {} }) {
+// #1554: `reopenIssues` is the subset of reworkIssues that are a `reopen` (an issue that merged, then got a late finding):
+// they never adopt a pushed flight branch, whose work already merged.
+function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch, group, reworkIssues = [], reworkHeads = {}, reopenIssues = [] }) {
+  const reopen = (reopenIssues ?? []).map(Number)
   const root = wtRoot(targetRepoDir, waveId)
   const rework = group.filter((n) => reworkIssues.map(Number).includes(Number(n)))
   const pairs = group.map((n) => ({
@@ -586,17 +589,26 @@ function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch,
     `  CURRENT wave's dir is PRESERVED + re-attached, not swept). Run: git -C ${targetRepoDir} worktree prune.`,
     ``,
     `STEP 1 — per issue, create-or-reuse-or-adopt (idempotent, §4.2). First, ONCE: git -C ${targetRepoDir} fetch --prune origin`,
+    `  If that fetch fails, no issue below that needs the server can be set up: treat it as the "any other exit" case for each of them.`,
     `  Then for EACH issue below, in order:`,
-    ...pairs.map(
-      (p) =>
+    ...pairs.map((p) => {
+      const head =
         `  • issue #${p.issue}: branch ${p.branch}, path ${p.path}.\n` +
         `      If ${p.path} is ALREADY a registered worktree → reuse it as-is (no-op).\n` +
-        `      Else if branch ${p.branch} ALREADY exists locally → git -C ${targetRepoDir} worktree add ${p.path} ${p.branch}  (REUSE the branch — NEVER -b).\n` +
+        `      Else if branch ${p.branch} ALREADY exists locally → git -C ${targetRepoDir} worktree add ${p.path} ${p.branch}  (REUSE the branch — NEVER -b).\n`
+      // #1554 review: a reopened issue's earlier branch was merged into the kahuna, so a pushed copy of it (a
+      // failed remote delete) is stale work, never to be adopted. It keeps the old fresh cut.
+      if (reopen.includes(Number(p.issue))) {
+        return head + `      Else (fresh) → git -C ${targetRepoDir} worktree add ${p.path} -b ${p.branch} origin/${kahunaBranch}.  (A REOPENED issue never adopts a pushed branch: its earlier work already merged.)`
+      }
+      return (
+        head +
         `      Else ask the SERVER whether the flight branch is already pushed (#1554): git -C ${targetRepoDir} ls-remote --exit-code --heads origin refs/heads/${p.branch}\n` +
         `        exit 0 → ADOPT it: git -C ${targetRepoDir} worktree add ${p.path} -b ${p.branch} origin/${p.branch}  (an earlier run pushed work; a fresh cut would write another history and its push would be refused).\n` +
         `        exit 2 → (fresh) git -C ${targetRepoDir} worktree add ${p.path} -b ${p.branch} origin/${kahunaBranch}.\n` +
-        `        any other exit (the server could not be read) → create nothing for this issue, leave it out of the returned map, and say so in "notes" with the error. Never guess and never cut fresh.`,
-    ),
+        `        any other exit (the server could not be read) → create nothing for this issue, leave it out of "worktrees", and list it under "blocked" as {issue, reason} with the error. Never guess and never cut fresh.`
+      )
+    }),
     ``,
     ...(rework.length
       ? [
@@ -625,6 +637,8 @@ function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch,
     ``,
     `Return: a "worktrees" object mapping each issue number (as a string key) to its ABSOLUTE worktree path,`,
     `e.g. ${JSON.stringify(Object.fromEntries(pairs.map((p) => [String(p.issue), p.path])))}.`,
+    `Also "blocked" (#1554): an array of {issue, reason}, ONLY for an issue you could not set up because the server could not be read.`,
+    `  The wave halts on any entry, so never put an issue there that you did set up, and never leave one out of both lists. Omit it, or [], when none.`,
     ...(rework.length
       ? [
           `Also "conflicts": an object mapping the string issue number to its conflicted file list, ONLY for issues whose merge conflicted (omit it or leave it {} when none did).`,
@@ -2517,7 +2531,7 @@ const params = parseArgs(typeof args !== 'undefined' ? args : undefined) // #1: 
 // #1543: the engine's own fingerprint. bundle.mjs replaces this placeholder with the md5 of the bundle taken with the
 // placeholder still in it. Unbundled, it stays a non-hash and persist:terminal is told to write null: the agent is
 // never asked to find the engine script.
-const ENGINE_FINGERPRINT = '64b40f327a558d2c3e5c0f16a4be098b'
+const ENGINE_FINGERPRINT = '4ec715c56204fe42a40899e2771aad65'
 const WAVE_ID = params.waveId ?? 'W-?'
 const TARGET_REPO = params.targetRepo ?? 'Wave-Engineering/ccwork-testtarget' // owner/repo for gh -R scoping
 const TARGET_REPO_DIR = params.targetRepoDir ?? '/home/bakerb/sandbox/github/ccwork-testtarget' // clone the worktrees attach to
@@ -2756,6 +2770,7 @@ const WORKTREES = {
     conflicts: { type: 'object', additionalProperties: { type: 'array', items: { type: 'string' } } }, // #1521: { "<issue>": [files] } a rework's kahuna merge hit
     heads: { type: 'object', additionalProperties: { type: 'string' } }, // #1521: { "<issue>": "<sha>" } a rework branch's HEAD after the merge
     own: { type: 'object', additionalProperties: { type: 'integer' } }, // #1546: { "<issue>": n } commits of the rework's OWN already on its branch (a resumed run pushed its fix)
+    blocked: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['issue', 'reason'], properties: { issue: { type: 'integer' }, reason: { type: 'string' } } } }, // #1554: an issue that could not be set up because the server could not be read
     notes: { type: 'string' },
   },
 }
@@ -3021,7 +3036,7 @@ async function persistTerminal(disposition, detail) {
 async function setupWorktrees(group) {
   const reworkIssues = group.filter((n) => reworkCtx[Number(n)] !== undefined) // #1521: their branch is merged up to the kahuna first
   const res = await agent(
-    setupWorktreesPrompt({ waveId: WAVE_ID, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR, kahunaBranch: KAHUNA_BRANCH, group, reworkIssues, reworkHeads: Object.fromEntries(reworkIssues.map((n) => [n, reworkCtx[Number(n)]?.head ?? null])) }),
+    setupWorktreesPrompt({ waveId: WAVE_ID, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR, kahunaBranch: KAHUNA_BRANCH, group, reworkIssues, reworkHeads: Object.fromEntries(reworkIssues.map((n) => [n, reworkCtx[Number(n)]?.head ?? null])), reopenIssues: reworkIssues.filter((n) => String(reworkCtx[Number(n)]?.reason ?? '').startsWith(REOPEN_PREFIX)) }),
     { label: `worktrees:${group.join(',')}`, phase: 'Flight loop', schema: WORKTREES, agentType: 'general-purpose' },
   ).catch((e) => {
     log(`[#686] setupWorktrees soft-fail (using canonical paths): ${e?.message || e}`)
@@ -3046,10 +3061,14 @@ async function setupWorktrees(group) {
     else delete reworkBaseHead[Number(n)]
     if (ownCommits) log(`[#1546] rework #${n}: its branch already carries ${own} commit(s) of its own (a resumed run); the post-merge head is not a no-op base`)
   }
+  // #1554: an issue the node could not set up (the server could not be read) is reported under `blocked`, never
+  // inferred from a missing path: the canonical fallback below is for a node that answered nothing or forgot a path.
+  const blocked = (Array.isArray(res?.blocked) ? res.blocked : []).filter((b) => b && Number.isInteger(Number(b.issue)) && group.map(Number).includes(Number(b.issue)))
   const map = {}
   for (const n of group) map[n] = got[String(n)] || got[n] || wtPathFor(TARGET_REPO_DIR, WAVE_ID, n) // canonical fallback
-  log(`[#686] worktrees ready — group [${group.join(', ')}] → ${WT_ROOT}/issue-<n>`)
-  return map
+  if (blocked.length) log(`[#1554] worktree setup blocked: ${blocked.map((b) => `#${b.issue} (${String(b.reason).slice(0, 160)})`).join(', ')}`)
+  else log(`[#686] worktrees ready — group [${group.join(', ')}] → ${WT_ROOT}/issue-<n>`)
+  return { map, blocked }
 }
 
 // SEAM #686 — per-merge cleanup (FILLED). 4-point sequence per just-merged issue (§4.3):
@@ -3172,7 +3191,7 @@ function workerPrompt(n, worktree, rework = null) {
   return [
     `You are a FLIGHT worker for issue #${n} of ${TARGET_REPO}, wave ${WAVE_ID}.`,
     `Working directory: ${worktree} (handed to you — do NOT create your own worktree). Branch: ${branch}`,
-    `(already checked out, based on origin/${KAHUNA_BRANCH}). Your branch lands on ${KAHUNA_BRANCH} through`,
+    `(already checked out: cut from origin/${KAHUNA_BRANCH}, or the branch an earlier run already pushed, #1554). Your branch lands on ${KAHUNA_BRANCH} through`,
     `the flight CI node, which opens its PR and grades its CI, and Prime(reconcile), which merges it — NEVER`,
     `${INTEGRATION_BASE}${IN_CAMPAIGN ? ` (this wave's integration base)` : ''} and NEVER ${PROTECTED_BRANCH} (the trunk).`,
     ``,
@@ -3539,7 +3558,10 @@ while (true) {
   log(`Group ${groupsRunBase + groupsRun.length + 1}: building [${group.join(', ')}] (dispatch: ${DISPATCH}; planned: [${planned.join(', ')}]; merged: [${[...merged].join(', ') || 'none'}])`)
 
   // ── SETUP: await a single worktree-creation step BEFORE parallel() (race-safe, §4.2) ──
-  const wtMap = await setupWorktrees(group) // SEAM #686 (idempotent)
+  const { map: wtMap, blocked: wtBlocked } = await setupWorktrees(group) // SEAM #686 (idempotent)
+  // #1554: no flight is dispatched into a worktree the node could not set up. HOLD with the reason, before
+  // anything launched (so `exitedBeforeDispatch` stays true when this is the first group).
+  if (wtBlocked.length) { halt = `worktree-setup-blocked:${wtBlocked.map((b) => `#${b.issue} (${String(b.reason).slice(0, 160)})`).join(', ')}`; break }
   groupsDispatched++
 
   // ── RUN group issues in PARALLEL (isolated workers; intra-flight fixes inside) ──
