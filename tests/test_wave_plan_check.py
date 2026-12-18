@@ -533,6 +533,21 @@ def test_record_ci_authoritative_true_emits_the_arg_only_for_that_wave(tmp_path:
     assert "ciAuthoritative" not in objs[1] and "fullPipeline" not in objs[0]
 
 
+@pytest.mark.parametrize("method", ["squash", "merge"])
+def test_record_flight_merge_emits_flight_merge_method_only_for_that_wave(tmp_path: Path, method: str) -> None:
+    out = _run_record(tmp_path, _note(_record_yaml(w1_extra=f"      flight_merge: {method}\n")))
+    assert out.returncode == 0, out.stdout + out.stderr
+    objs = _objs(out)
+    assert objs[0]["flightMergeMethod"] == method
+    assert "flightMergeMethod" not in objs[1]
+
+
+def test_record_flight_merge_absent_emits_no_key(tmp_path: Path) -> None:
+    out = _run_record(tmp_path, _note(_record_yaml()))
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert all("flightMergeMethod" not in o for o in _objs(out))
+
+
 @pytest.mark.parametrize("extra", ["", "      ci_authoritative: false\n"])
 def test_record_ci_authoritative_false_or_absent_emits_no_key(tmp_path: Path, extra: str) -> None:
     out = _run_record(tmp_path, _note(_record_yaml(w1_extra=extra)))
@@ -583,6 +598,9 @@ def test_record_ci_authoritative_false_with_full_pipeline_is_fine(tmp_path: Path
         ("      full_pipeline: {jobs: unit, trigger: go}\n", "record-full-pipeline"),
         ("      full_pipeline: {jobs: [unit], trigger: 5}\n", "record-full-pipeline"),
         ("      full_pipeline: {jobs: [unit], trigger: go, extra: x}\n", "record-full-pipeline"),
+        ("      flight_merge: rebase\n", "record-flight-merge"),
+        ("      flight_merge: true\n", "record-flight-merge"),
+        ('      flight_merge: ""\n', "record-flight-merge"),
     ],
 )
 def test_record_bad_values_are_findings(tmp_path: Path, extra: str, rule: str) -> None:

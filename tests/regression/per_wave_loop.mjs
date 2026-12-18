@@ -419,6 +419,40 @@ await check('#1539: no reopen arg changes nothing; `reopen: []` and `null` are t
   }
 })
 
+// ── #1544: how reconcile lands a flight in the kahuna: squash with the commit list, or a merge commit ───────────
+await check('#1544: the default flight merge is a squash whose message lists the flight\'s commits, read from git', async () => {
+  const run = await runPerWave({ args: RETRY_ARGS, responder: reworkScenario({ status: 'implemented', head_sha: H2 }, { merged: [31], needs_rework: [] }) })
+  const p = run.calls.find((c) => c.label === 'merge:1').prompt.replace(/\s+/g, ' ')
+  assert.ok(p.includes('pr_merge(repo=Example-Org/harness-target, number=<its PR>, expected_head_sha="<its graded head>").') && p.includes('ALSO pass squash_message to that call'), 'the pinned pr_merge is untouched and a squash_message is asked for')
+  assert.ok(p.includes('"Flight commits:"') && p.includes("log --reverse --format='%h %s' origin/kahuna/"), 'the list is read from the flight worktree\'s git log, oldest first')
+  assert.ok(p.includes('do not write the list from memory'), 'it is not written from memory')
+  assert.ok(!p.includes('merge_method'), 'no merge_method in the default')
+  assert.ok(run.logs.some((l) => l === '[#1544] flight merge method: squash'))
+  for (const same of [{ flightMergeMethod: 'squash' }, { flightMergeMethod: null }]) {
+    const r = await runPerWave({ args: { ...RETRY_ARGS, ...same }, responder: reworkScenario({ status: 'implemented', head_sha: H2 }, { merged: [31], needs_rework: [] }) })
+    assert.equal(r.calls.find((c) => c.label === 'merge:1').prompt, run.calls.find((c) => c.label === 'merge:1').prompt, `${JSON.stringify(same)} is the default`)
+  }
+})
+
+await check('#1544: flightMergeMethod "merge" asks pr_merge for a merge commit, never a squash, and halts cleanly on an old server', async () => {
+  const run = await runPerWave({ args: { ...RETRY_ARGS, flightMergeMethod: 'merge' }, responder: reworkScenario({ status: 'implemented', head_sha: H2 }, { merged: [31], needs_rework: [] }) })
+  const p = run.calls.find((c) => c.label === 'merge:1').prompt.replace(/\s+/g, ' ')
+  assert.ok(p.includes('pr_merge(repo=Example-Org/harness-target, number=<its PR>, expected_head_sha="<its graded head>").') && p.includes('ALSO pass merge_method="merge" to that call'), 'the pinned pr_merge is untouched and merge_method merge is asked for')
+  assert.ok(!p.includes('ALSO pass squash_message') && p.includes('Pass no squash_message'), 'no squash message in merge mode')
+  assert.ok(p.includes('merge NOTHING') && p.includes('sdlc >= 5.5.0') && p.includes('Never fall back to a squash'), 'a server without the parameter blocks the wave, never squashes')
+  assert.ok(p.includes('or the merge method cannot be used'), 'the return doc names that blocked case')
+  assert.ok(run.logs.some((l) => l === '[#1544] flight merge method: merge'))
+  assert.ok(!/pr_merge\((?!repo=)/.test(p) && !/pr_merge_wait(?!\()/.test(p.replace(/pr_merge_wait\(repo=/g, '')), 'no bare pr_merge call (#1517)')
+})
+
+await check('#1544: a bad flightMergeMethod throws before any dispatch, never falling back to squash', async () => {
+  for (const bad of ['rebase', 'Merge', 'SQUASH', '', true, 1, ['merge'], {}]) {
+    const run = await runPerWave({ args: { ...RETRY_ARGS, flightMergeMethod: bad }, responder: reworkScenario({ status: 'implemented', head_sha: H2 }) })
+    assert.ok(run.error && /bad flightMergeMethod/.test(run.error.message) && /"squash".*"merge"/.test(run.error.message), `${JSON.stringify(bad)}: ${run.error}`)
+    assert.equal(run.calls.length, 0, `${JSON.stringify(bad)}: nothing was dispatched`)
+  }
+})
+
 // ── #1542: in a cross-repo run the wave's STATE lives in the plan repo, never the target clone ───────────────
 // The loop blob was written into the target clone and `wave-status hold-wave` ran there, where no state.json
 // exists: it exited 2 and the plan repo's state kept saying `pending` after a halt.

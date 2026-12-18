@@ -189,6 +189,14 @@ if (params.ciAuthoritative !== undefined && typeof params.ciAuthoritative !== 'b
   log(`[#1510] ignoring ciAuthoritative=${JSON.stringify(params.ciAuthoritative)}: not a boolean, so local suites run as before.`)
 }
 log(`[#1510] CI authoritative: ${CI_AUTHORITATIVE}`)
+// #1544: how reconcile lands a flight in the kahuna. `squash` (the default) is one commit whose body lists the flight's
+// commits; `merge` keeps them, each with its paired red test commit, so a reviewer can read the pairs on the promotion MR.
+// Anything else THROWS: a typo that fell back to squash would lose the very evidence the launcher asked to keep.
+const FLIGHT_MERGE_METHOD = params.flightMergeMethod ?? 'squash'
+if (FLIGHT_MERGE_METHOD !== 'squash' && FLIGHT_MERGE_METHOD !== 'merge') {
+  throw new Error(`per-wave-workflow: bad flightMergeMethod ${JSON.stringify(params.flightMergeMethod)}: it must be "squash" (the default) or "merge"`)
+}
+log(`[#1544] flight merge method: ${FLIGHT_MERGE_METHOD}`)
 const PRESERVE_KAHUNA = IN_CAMPAIGN ? false : (params.preserveKahuna ?? false)
 if (IN_CAMPAIGN && params.preserveKahuna === true) {
   log(`[#1052] ignoring preserveKahuna:true — this wave integrates onto ${INTEGRATION_BASE}, so its kahuna is disposable (the campaign branch carries cross-wave state; see #892).`)
@@ -868,7 +876,21 @@ function primeReconcilePrompt(built, merged) {
           `   base_ref=${KAHUNA_BRANCH} — to prove the composed diff is safe to land) BEFORE merging, then the FULL suite.`,
         ]),
     `   The flight CI node opened each PR and graded its CI green on the head shown: do NOT open PRs. Land each`,
-    `   with sdlc-server pr_merge(repo=${TARGET_REPO}, number=<its PR>, expected_head_sha="<its graded head>"). If a merge refuses`,
+    `   with sdlc-server pr_merge(repo=${TARGET_REPO}, number=<its PR>, expected_head_sha="<its graded head>").`,
+    ...(FLIGHT_MERGE_METHOD === 'merge'
+      ? [
+          `   ALSO pass merge_method="merge" to that call (#1544): a MERGE COMMIT, not a squash, so the flight's own commits (each finding's`,
+          `   fix and its paired red test) stay reachable from ${KAHUNA_BRANCH} for the reviewer. Pass no squash_message. If pr_merge's schema`,
+          `   has no merge_method parameter (sdlc older than v5.5.0) or refuses the argument, merge NOTHING: return blocked=true with`,
+          `   block_reason "flightMergeMethod merge needs sdlc pr_merge merge_method (sdlc >= 5.5.0): <the refusal>". Never fall back to a squash.`,
+        ]
+      : [
+          `   ALSO pass squash_message to that call (#1544), which keeps the flight's history in text: the flight PR's title, a blank line,`,
+          `   "Flight commits:", then one "<sha7> <subject>" line per commit of the flight, oldest first, from`,
+          `     git -C <its worktree> fetch -q origin ${KAHUNA_BRANCH} && git -C <its worktree> log --reverse --format='%h %s' origin/${KAHUNA_BRANCH}..<its graded head>`,
+          `   Read that output; do not write the list from memory. If the log cannot be read, merge with the title alone and say so in notes.`,
+        ]),
+    `   If a merge refuses`,
     `   for ANY reason (ok=false: head_moved on GitLab, gh_pr_merge_failed on GitHub, where a stale pin is not`,
     `   classified, or any other error), that flight did not land: report it in needs_rework with reason`,
     `   "pinned merge refused: <the error>". Never retry it without expected_head_sha, and never merge it any other way.`,
@@ -895,7 +917,7 @@ function primeReconcilePrompt(built, merged) {
     `merge_commit_sha, pinned_head_sha}, one per flight in merged, step 3), needs_rework (list of {issue, reason} you`,
     `reset), conflicts_resolved (files + 1-line how), reconcile_applied_fix (list of {issue, summary}, usually`,
     `empty), concerns (array), suite_summary (final test line),`,
-    `blocked (true ONLY if a push to origin was rejected — see step 5) + block_reason, notes.`,
+    `blocked (true ONLY if a push to origin was rejected — see step 5${FLIGHT_MERGE_METHOD === 'merge' ? ', or the merge method cannot be used — see step 3' : ''}) + block_reason, notes.`,
   ].join('\n')
 }
 

@@ -13,7 +13,8 @@ Usage:
 --record reads the feature's dispatch record (a note body with one fenced yaml
 block holding `dispatch:`, or bare YAML; `-` is stdin).  Per wave, `ci_authoritative:
 true` becomes the launch arg `ciAuthoritative: true` and `full_pipeline: {jobs, trigger}`
-becomes `fullPipeline`, so nobody types them (#1522).  Both on one wave, a malformed
+becomes `fullPipeline`, and `flight_merge: squash|merge` becomes `flightMergeMethod` (#1544),
+so nobody types them (#1522).  Both on one wave, a malformed
 value, or a plan wave id the record lacks (or the reverse) is a finding.
 
 --workspace is a markdown table (columns: slug, clone path, forge, protected
@@ -248,6 +249,9 @@ def _record_wave_args(wid: str, rec: dict) -> tuple[dict, list[str]]:
             problem = "`trigger` must be a string"
         if problem:
             fails.append(f"FAIL record-full-pipeline: wave {wid} full_pipeline {problem}")
+    fm = rec.get("flight_merge")
+    if fm is not None and fm not in ("squash", "merge"):
+        fails.append(f"FAIL record-flight-merge: wave {wid} flight_merge must be `squash` or `merge`, got {fm!r}; the engine refuses anything else")
     if ci is True and fp is not None:
         fails.append(
             f"FAIL record-both: wave {wid} sets ci_authoritative: true and full_pipeline; a full_pipeline repo's PR "
@@ -259,6 +263,8 @@ def _record_wave_args(wid: str, rec: dict) -> tuple[dict, list[str]]:
         out["ciAuthoritative"] = True
     if fp is not None:
         out["fullPipeline"] = fp
+    if fm is not None:
+        out["flightMergeMethod"] = fm  # #1544: the reviewer's condition travels with the record
     return out, fails
 
 
