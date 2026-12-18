@@ -2509,7 +2509,7 @@ const params = parseArgs(typeof args !== 'undefined' ? args : undefined) // #1: 
 // #1543: the engine's own fingerprint. bundle.mjs replaces this placeholder with the md5 of the bundle taken with the
 // placeholder still in it. Unbundled, it stays a non-hash and persist:terminal is told to write null: the agent is
 // never asked to find the engine script.
-const ENGINE_FINGERPRINT = '27bff408c566d6ea5d1ad9a38ea0f05c'
+const ENGINE_FINGERPRINT = '55f35d45ab24efe5eb34f07432d2a187'
 const WAVE_ID = params.waveId ?? 'W-?'
 const TARGET_REPO = params.targetRepo ?? 'Wave-Engineering/ccwork-testtarget' // owner/repo for gh -R scoping
 const TARGET_REPO_DIR = params.targetRepoDir ?? '/home/bakerb/sandbox/github/ccwork-testtarget' // clone the worktrees attach to
@@ -3254,7 +3254,8 @@ function primeReconcilePrompt(built, merged) {
           `   ALSO pass squash_message to that call (#1544), which keeps the flight's history in text: the flight PR's title, a blank line,`,
           `   then, ONLY for a flight whose line above says REWORK #K, the line "Rework: K" and a blank line, then`,
           `   "Flight commits:", then one "<sha7> <subject>" line per commit of the flight, oldest first, from`,
-          `     git -C <its worktree> fetch -q origin ${KAHUNA_BRANCH} && git -C <its worktree> log --reverse --format='%h %s' origin/${KAHUNA_BRANCH}..<its graded head>`,
+          `     git -C <its worktree> fetch -q origin ${KAHUNA_BRANCH} && git -C <its worktree> log --reverse --no-merges --format='%h %s' origin/${KAHUNA_BRANCH}..<its graded head>`,
+          `   (--no-merges leaves out the flight's own merges of ${KAHUNA_BRANCH} into its branch: those are not its commits.)`,
           `   Read that output; do not write the list from memory. If the log cannot be read, merge with the title alone and say so in notes.`,
         ]),
     `   If a merge refuses`,
