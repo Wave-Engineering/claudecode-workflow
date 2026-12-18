@@ -154,7 +154,7 @@ class TestWaveBegin:
         # Exactly one call site — appended to rehydrate()'s prompt, not folded
         # into flightdeckTee/teeAgent (which would re-fire it on every node).
         assert src.count("flightdeckWaveBegin()") == 2  # definition + 1 call site
-        assert "rehydratePrompt({ waveId: WAVE_ID, allIssues: ALL_ISSUES, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR }) + '\\n' + flightdeckWaveBegin()" in src
+        assert "rehydratePrompt({ waveId: WAVE_ID, allIssues: ALL_ISSUES, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR, stateRepoDir: STATE_REPO_DIR }) + '\\n' + flightdeckWaveBegin()" in src
 
 
 # ---------------------------------------------------------------------------
