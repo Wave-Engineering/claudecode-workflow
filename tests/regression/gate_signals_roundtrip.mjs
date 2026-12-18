@@ -39,6 +39,8 @@ import {
   PROMOTE_RESULT,
   pinnedMergeVerdict,
   reconciledMerges,
+  flightMergeVerdict,
+  flightMergeLine,
 } from '../../skills/nextwave/gate.js'
 import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -609,12 +611,50 @@ try {
   assert.match(why[12], /no merged claim and no needs_rework/)
   assert.match(why[13], /did not report merged:true/)
   const noCommit = reconciledMerges({ merged: [7], merges: [proof(7, { merge_commit_sha: undefined })] }, [handed[0]])
-  assert.deepEqual(noCommit, { merged: [], refused: [{ issue: 7, reason: 'no merge_commit_sha for its merge' }] })
+  assert.deepEqual(noCommit, { merged: [], refused: [{ issue: 7, reason: 'no merge_commit_sha for its merge' }], methods: {} })
   // babelfish's N1 case: a valid proof plus the same issue in needs_rework.
-  assert.deepEqual(reconciledMerges({ merged: [7], merges: [proof(7)], needs_rework: [{ issue: 7, reason: 'x' }] }, [handed[0]]), { merged: [], refused: [] }, 'an undone merge is neither merged nor refused')
-  assert.deepEqual(reconciledMerges({ merged: [], needs_rework: [{ issue: 7, reason: 'x' }] }, [handed[0]]), { merged: [], refused: [] }, 'a reworked flight is neither merged nor refused')
+  assert.deepEqual(reconciledMerges({ merged: [7], merges: [proof(7)], needs_rework: [{ issue: 7, reason: 'x' }] }, [handed[0]]), { merged: [], refused: [], methods: {} }, 'an undone merge is neither merged nor refused')
+  assert.deepEqual(reconciledMerges({ merged: [], needs_rework: [{ issue: 7, reason: 'x' }] }, [handed[0]]), { merged: [], refused: [], methods: {} }, 'a reworked flight is neither merged nor refused')
   ok('pinnedMergeVerdict/reconciledMerges: no echo (old server) or a mismatch is refused; the graded head echoed is merged (#1356 review)')
 } catch (e) { bad('pinned merge echo (#1356 review)', e) }
+
+// ── #1544: a flight counts only when pr_merge landed it the way the wave was told to ─────────
+try {
+  assert.deepEqual(flightMergeVerdict('direct_merge', 'merge'), { ok: true })
+  for (const got of ['direct_squash', 'direct_rebase', 'merge_queue', undefined, '']) {
+    const v = flightMergeVerdict(got, 'merge')
+    assert.equal(v.ok, false, `merge configured, pr_merge reported ${JSON.stringify(got)}: refused`)
+    assert.match(v.reason, /never falls back to a squash/)
+  }
+  assert.deepEqual(flightMergeVerdict('direct_squash', 'squash'), { ok: true })
+  assert.deepEqual(flightMergeVerdict(undefined, 'squash'), { ok: true }, 'the default keeps accepting a response with no label')
+  assert.deepEqual(flightMergeVerdict('merge_queue'), { ok: true }, 'the default (no 2nd arg) keeps accepting a queue label')
+  for (const got of ['direct_merge', 'direct_rebase']) assert.equal(flightMergeVerdict(got, 'squash').ok, false, `squash configured, ${got}: refused`)
+
+  const head = 'a'.repeat(40)
+  const sha = 'b'.repeat(40)
+  const h = [{ issue: 7, head }]
+  const entry = (method) => ({ issue: 7, merged: true, merge_commit_sha: sha, pinned_head_sha: head, ...(method === undefined ? {} : { merge_method: method }) })
+  const landed = reconciledMerges({ merged: [7], merges: [entry('direct_merge')] }, h, 'merge')
+  assert.deepEqual(landed, { merged: [7], refused: [], methods: { 7: 'direct_merge' } })
+  const squashed = reconciledMerges({ merged: [7], merges: [entry('direct_squash')] }, h, 'merge')
+  assert.deepEqual(squashed.merged, [], 'a squash where a merge commit was asked for does not count')
+  assert.match(squashed.refused[0].reason, /not direct_merge/)
+  assert.deepEqual(reconciledMerges({ merged: [7], merges: [entry('direct_squash')] }, h), { merged: [7], refused: [], methods: { 7: 'direct_squash' } }, 'default: the label is recorded')
+  assert.deepEqual(reconciledMerges({ merged: [7], merges: [entry()] }, h).methods, { 7: 'unreported' }, 'no label is recorded as unreported, never invented')
+  assert.equal(reconciledMerges({ merged: [7], merges: [entry('direct_merge')] }, h).merged.length, 0, 'default squash refuses a merge commit')
+
+  assert.equal(flightMergeLine({}), '')
+  assert.equal(flightMergeLine({ 7: 'direct_merge', 9: 'direct_merge' }), "Flights landed as: merge commits (each flight's own commits are on the branch)")
+  assert.match(flightMergeLine({ 7: 'direct_squash' }), /^Flights landed as: squash commits/)
+  assert.equal(flightMergeLine({ 7: 'direct_merge', 9: 'direct_squash' }), 'Flights landed as: #7 merge, #9 squash', 'mixed methods are listed per issue')
+  const withLine = openPromotionPrPrompt({ waveId: 'w', kahunaBranch: 'kahuna/p-w', integrationBase: 'main', targetRepo: 'o/r', targetRepoDir: '/r', planId: 'p', issues: [7], flightMerges: { 7: 'direct_merge' } })
+  assert.match(withLine, /4\. How the flights landed \(#1544\)/)
+  assert.match(withLine, /Flights landed as: merge commits/)
+  const without = openPromotionPrPrompt({ waveId: 'w', kahunaBranch: 'kahuna/p-w', integrationBase: 'main', targetRepo: 'o/r', targetRepoDir: '/r', planId: 'p', issues: [7] })
+  assert.doesNotMatch(without, /How the flights landed/, 'no record, no step: the prompt is as before')
+  ok('flightMergeVerdict/reconciledMerges/flightMergeLine: a flight counts only as the configured method; the promotion body says how they landed (#1544)')
+} catch (e) { bad('flight merge method grading (#1544)', e) }
 
 // ── 4. #1356 (triage #25): the trivy scan binds to the head CI graded ───────────────────────
 try {

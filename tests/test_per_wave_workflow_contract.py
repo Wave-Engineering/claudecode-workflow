@@ -70,7 +70,9 @@ class TestFlightCiBeforeReconcile:
 
     def test_merges_count_only_on_the_pin_echo(self) -> None:
         src = _wf_src()
-        assert "const pinned = reconciledMerges(rec, proceeding)" in src
+        assert "const pinned = reconciledMerges(rec, proceeding, FLIGHT_MERGE_METHOD)" in src, (
+            "each merge is graded against the configured flight merge method (#1544)"
+        )
         assert "[...integrated, ...pinned.merged]" in src, "only proven merges (and resumes) count as merged"
         assert "rec.merged || []).filter((n) => handed.has" not in src, "reconcile's merged claim alone must not count"
         assert "pinned.refused.length && `pinned-merge-unproven:" in src, "an unproven merge must halt the wave"

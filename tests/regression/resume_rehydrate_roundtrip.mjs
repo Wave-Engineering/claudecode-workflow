@@ -62,6 +62,8 @@ const midRun = {
   reworkCount: { 8: 2, 45: 1 }, // numeric keys (loop-native)
   // #1213: #8 was sent back and is pending; #45's entry is spent (it merged) and must not survive.
   reworkContext: { 8: { reason: 'interface break: rename parse()', head: 'abc1234def' }, 45: { reason: 'old', head: null } },
+  // #1544: how each merged flight landed; #8 is pending (re-opened), so its entry must not survive.
+  flightMerges: { 3: 'direct_merge', 12: 'direct_squash', 8: 'direct_merge' },
   idleRounds: 1,
   groupsRun: 4,
 }
@@ -89,6 +91,9 @@ try {
     assert.equal(seed.groupsRun, 4, 'groupsRun (MAX_GROUPS bound seed) restored')
     assert.deepEqual(seed.reworkContext, { 8: { reason: 'interface break: rename parse()', head: 'abc1234def' } },
       'reworkContext round-trips, and the merged issue\'s entry is dropped (#1213)')
+    assert.deepEqual(seed.flightMerges, { 3: 'direct_merge', 12: 'direct_squash' },
+      'flightMerges round-trips for merged flights, and a pending (re-opened) flight\'s entry is dropped (#1544)')
+    assert.deepEqual(parseRehydrate({ merged: [3], pending: [] }, [3]).flightMerges, {}, 'a blob from before #1544 has none')
 
     // the load-bearing resume guarantee: a resumed loop SKIPS the merged issues.
     for (const m of [3, 12, 45]) assert.ok(!seed.pending.includes(m), `merged #${m} is NOT re-scheduled`)
@@ -113,6 +118,7 @@ try {
       pending: seed.pending,
       reworkCount: seed.reworkCount,
       reworkContext: seed.reworkContext,
+      flightMerges: seed.flightMerges,
       idleRounds: seed.idleRounds,
       groupsRun: seed.groupsRun,
     }), ALL_ISSUES)

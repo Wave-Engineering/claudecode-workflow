@@ -8,12 +8,14 @@ make a multi-repo issue set executable, and prints the exact launch args per
 wave so they can be copied rather than retyped.
 
 Usage:
-    wave-plan-check <plan.json> --workspace <file> [--verify-clones] [--launch-args] [--plan-repo <slug>] [--record <file|->]
+    wave-plan-check <plan.json> --workspace <file> [--verify-clones] [--launch-args] [--plan-repo <slug>] [--record <file|->] [--no-forge-probe]
 
 --record reads the feature's dispatch record (a note body with one fenced yaml
 block holding `dispatch:`, or bare YAML; `-` is stdin).  Per wave, `ci_authoritative:
 true` becomes the launch arg `ciAuthoritative: true` and `full_pipeline: {jobs, trigger}`
-becomes `fullPipeline`, so nobody types them (#1522).  Both on one wave, a malformed
+becomes `fullPipeline`, and `flight_merge: squash|merge` becomes `flightMergeMethod` (#1544; a `merge` wave's repo is asked whether it takes merge commits into
+the kahuna branch, and a refusal is a finding, `--no-forge-probe` skips the question),
+so nobody types them (#1522).  Both on one wave, a malformed
 value, or a plan wave id the record lacks (or the reverse) is a finding.
 
 --workspace is a markdown table (columns: slug, clone path, forge, protected
@@ -37,6 +39,7 @@ import os
 import re
 import subprocess
 import sys
+import urllib.parse
 from pathlib import Path
 
 _QUALIFIED = re.compile(r"^(?P<repo>[^#\s]+/[^#\s]+)#(?P<num>\d+)$")
@@ -248,6 +251,9 @@ def _record_wave_args(wid: str, rec: dict) -> tuple[dict, list[str]]:
             problem = "`trigger` must be a string"
         if problem:
             fails.append(f"FAIL record-full-pipeline: wave {wid} full_pipeline {problem}")
+    fm = rec.get("flight_merge")
+    if fm is not None and fm not in ("squash", "merge"):
+        fails.append(f"FAIL record-flight-merge: wave {wid} flight_merge must be `squash` or `merge`, got {fm!r}; the engine refuses anything else")
     if ci is True and fp is not None:
         fails.append(
             f"FAIL record-both: wave {wid} sets ci_authoritative: true and full_pipeline; a full_pipeline repo's PR "
@@ -259,6 +265,8 @@ def _record_wave_args(wid: str, rec: dict) -> tuple[dict, list[str]]:
         out["ciAuthoritative"] = True
     if fp is not None:
         out["fullPipeline"] = fp
+    if fm is not None:
+        out["flightMergeMethod"] = fm  # #1544: the reviewer's condition travels with the record
     return out, fails
 
 
@@ -345,7 +353,48 @@ def _origin_slug(url: str) -> str:
     return path[:-4] if path.endswith(".git") else path
 
 
-def check(plan: dict, workspace: dict[str, dict], verify_clones: bool, launch_args: bool, plan_repo: str | None = None, record: dict | None = None):
+def _forge_json(argv: list[str]) -> tuple[object, str]:
+    """Run a read-only forge CLI call; (parsed JSON, "") or (None, why it could not be read)."""
+    try:
+        out = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return None, f"{argv[0]} could not run: {exc}"
+    if out.returncode != 0:
+        return None, f"{' '.join(argv[:3])} failed: {(out.stderr or out.stdout).strip()[:200]}"
+    try:
+        return json.loads(out.stdout), ""
+    except ValueError:
+        return None, f"{' '.join(argv[:3])} printed no JSON"
+
+
+def probe_merge_commits(repo: str, forge: str, branch: str) -> tuple[bool | None, str]:
+    """Will `repo` take a MERGE COMMIT into `branch`?  (True, note) it will; (False, why) it will not;
+    (None, why) the forge could not be read.  Read-only; #1544 (a flight merged with flight_merge: merge)."""
+    if forge == "github":
+        data, why = _forge_json(["gh", "api", f"repos/{repo}"])
+        if not isinstance(data, dict) or "allow_merge_commit" not in data:
+            return None, why or f"repos/{repo} has no allow_merge_commit field"
+        if data["allow_merge_commit"] is not True:
+            return False, "the repo setting allow_merge_commit is off"
+        rules, rwhy = _forge_json(["gh", "api", f"repos/{repo}/rules/branches/{urllib.parse.quote(branch, safe='')}"])
+        if not isinstance(rules, list):
+            return True, f"the rulesets on {branch} could not be read ({rwhy}); only the repo setting was checked"
+        for rule in rules:
+            allowed = ((rule or {}).get("parameters") or {}).get("allowed_merge_methods")
+            if (rule or {}).get("type") == "pull_request" and isinstance(allowed, list) and "merge" not in allowed:
+                return False, f"a ruleset on {branch} allows only {sorted(allowed)}"
+        return True, ""
+    if forge == "gitlab":
+        data, why = _forge_json(["glab", "api", f"projects/{urllib.parse.quote(repo, safe='')}"])
+        if not isinstance(data, dict) or "merge_method" not in data:
+            return None, why or f"projects/{repo} has no merge_method field"
+        if data["merge_method"] == "ff":
+            return False, "the project's merge method is fast-forward only"
+        return True, ""
+    return None, f"forge {forge!r} is not one the check can read"
+
+
+def check(plan: dict, workspace: dict[str, dict], verify_clones: bool, launch_args: bool, plan_repo: str | None = None, record: dict | None = None, forge_probe: bool = True):
     fails: list[str] = []
     warns: list[str] = []
     placed: dict[tuple[str, int], tuple[int, str]] = {}  # (repo, n) -> (order, wave id)
@@ -466,6 +515,28 @@ def check(plan: dict, workspace: dict[str, dict], verify_clones: bool, launch_ar
             args_for_wave, wave_fails = _record_wave_args(wid, record[wid])
             fails.extend(wave_fails)
             record_args[wid] = args_for_wave
+            # #1544: a wave told to land its flights as merge commits must target a repo that takes them, or
+            # the first flight's merge fails mid-wave. Checked here, before launch; the engine's own refusal
+            # at merge time stays as the backstop (it never falls back to a squash).
+            wrepo = wave_repo.get(wid)
+            if args_for_wave.get("flightMergeMethod") == "merge" and wrepo in workspace:
+                kahuna = f"kahuna/{plan.get('plan_id') or '<plan_id>'}-{wid}"
+                if not forge_probe:
+                    warns.append(f"WARN flight-merge-unchecked: wave {wid} sets flight_merge: merge; --no-forge-probe skipped asking {wrepo} whether it takes merge commits")
+                else:
+                    ok, why = probe_merge_commits(wrepo, workspace[wrepo].get("forge", ""), kahuna)
+                    if ok is False:
+                        fails.append(
+                            f"FAIL flight-merge-refused: wave {wid} sets flight_merge: merge, but {wrepo} will not take a merge commit into {kahuna}: {why}. "
+                            "Allow merge commits there, or drop flight_merge (the flights then land as squashes that list their commits)"
+                        )
+                    elif ok is None:
+                        fails.append(
+                            f"FAIL flight-merge-unreadable: wave {wid} sets flight_merge: merge, and {wrepo}'s merge methods could not be read: {why}. "
+                            "Fix the forge login, or pass --no-forge-probe to launch without the check"
+                        )
+                    elif why:
+                        warns.append(f"WARN flight-merge-partial: wave {wid} ({wrepo}): {why}")
 
     lines: list[dict] = []
     if launch_args:
@@ -532,6 +603,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--plan-repo", metavar="SLUG", help="the repo the dev agent's session starts in; its WORKSPACE row is verified too, even if no wave uses it")
     parser.add_argument("--launch-args", action="store_true", help="after a pass, print one JSON launch-args object per wave (with --plan-repo, each also carries planRepoDir)")
     parser.add_argument(
+        "--no-forge-probe",
+        action="store_true",
+        help="do not ask the forge whether a repo takes the merge commits a wave's flight_merge: merge needs (offline use; a WARN replaces the check)",
+    )
+    parser.add_argument(
         "--record",
         metavar="FILE",
         help="the dispatch record (a path, or - for stdin): a note body with one fenced yaml block holding `dispatch:`, or bare YAML. "
@@ -546,7 +622,7 @@ def main(argv: list[str] | None = None) -> int:
         plan = load_plan(Path(args.plan))
         workspace = load_workspace(Path(args.workspace))
         record = load_record(args.record) if args.record else None
-        fails, warns, lines, n_waves, n_repos = check(plan, workspace, args.verify_clones, args.launch_args, args.plan_repo, record)
+        fails, warns, lines, n_waves, n_repos = check(plan, workspace, args.verify_clones, args.launch_args, args.plan_repo, record, not args.no_forge_probe)
     except InputError as exc:
         print(f"wave-plan-check: {exc}", file=sys.stderr)
         return 2
