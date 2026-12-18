@@ -298,6 +298,35 @@ class TestKahunaBootstrap:
             "an unestablished kahuna must abort the wave (throw), not proceed"
         )
 
+    def _bootstrap_prompt(self) -> str:
+        src = _wf_src()
+        start = src.index("const kahunaBootstrap = await agent(")
+        return src[start:src.index("{ label: `kahuna-bootstrap:", start)]
+
+    def test_bootstrap_prunes_and_asks_the_server_not_the_tracking_ref(self) -> None:
+        # #1552: a bare `git fetch origin` keeps the tracking ref of a kahuna branch the server deleted when an
+        # earlier run of the wave promoted, and a verify that reads that same ref passes on a branch that is gone.
+        p = self._bootstrap_prompt()
+        assert "fetch --prune origin" in p, "the bootstrap fetch must prune"
+        assert "git -C ${TARGET_REPO_DIR} fetch origin`" not in p, "no bare fetch left in the bootstrap"
+        assert p.count("ls-remote --exit-code --heads origin refs/heads/${KAHUNA_BRANCH}") >= 2, (
+            "reuse-or-cut and the verify both read the server"
+        )
+        assert "exit 2 = it does not" in p and "any other exit" in p, "an unreadable server is ready:false, never a guess"
+        assert "rev-parse refs/remotes/origin/${KAHUNA_BRANCH}" in p, "the tracking ref stays as a cross-check"
+        assert "head_sha is the server's sha" in p, "the reported sha is the server's"
+        assert "branch -D" not in p, "a stale local branch is never deleted: it may be the only copy"
+        assert "branch -m ${KAHUNA_BRANCH} stale/${KAHUNA_BRANCH}-$s" in p and "server has said the branch is absent" in p, (
+            "a stale local branch is renamed aside, and only after the server says the remote branch is absent"
+        )
+        assert "rev-parse --verify -q refs/heads/${KAHUNA_BRANCH}" in p, "the rename runs only when a local branch exists"
+        assert "worktree list --porcelain" in p and '"branch refs/heads/${KAHUNA_BRANCH}"' in p, (
+            "a branch checked out in a worktree is ready:false: git renames it silently"
+        )
+        assert "ONE shell invocation" in p, "the sha variable and the rename share one invocation"
+        assert "If the rename fails" in p and "ready:false" in p, "a rename that fails is ready:false, not an improvisation"
+        assert "FIRST whitespace-separated field" in p, "head_sha is the sha field of the ls-remote line"
+
     def test_bootstrap_requires_a_verified_sha(self) -> None:
         # `head_sha` is optional in the schema, so a schema-valid `{ready: true}` carrying no sha would
         # pass a bare `ready` check — "reported ready" wearing "verified ready"'s clothes, over a branch
