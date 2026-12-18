@@ -36,7 +36,7 @@ import { blobPath, statusDir } from './wave-status.js'
 
 // The empty/initial state for a cold start (no prior blob): every issue pending, nothing merged.
 export function coldStart(allIssues) {
-  return { merged: [], pending: [...(allIssues ?? [])].map(Number), reworkCount: {}, reworkContext: {}, idleRounds: 0, groupsRun: 0 }
+  return { merged: [], pending: [...(allIssues ?? [])].map(Number), reworkCount: {}, reworkContext: {}, flightMerges: {}, idleRounds: 0, groupsRun: 0 }
 }
 
 // Coerce one durable blob (as read from .claude/status/wave-<id>.json) into the REHYDRATE
@@ -82,10 +82,18 @@ export function parseRehydrate(blob, allIssues) {
     reworkContext[String(nk)] = { reason: v.reason, head: typeof v.head === 'string' && SHA_RE.test(v.head) ? v.head : null }
   }
 
+  // flightMerges (#1544): how each merged flight landed, string-keyed {issue: label}. Only a merged issue
+  // with a non-empty string label is kept; a blob from before #1544 simply has none.
+  const flightMerges = {}
+  for (const [k, v] of Object.entries(blob.flightMerges && typeof blob.flightMerges === 'object' ? blob.flightMerges : {})) {
+    const nk = Number(k)
+    if (Number.isFinite(nk) && mergedSet.has(nk) && typeof v === 'string' && v) flightMerges[String(nk)] = v
+  }
+
   const idleRounds = clampNonNeg(blob.idleRounds)
   const groupsRun = clampNonNeg(blob.groupsRun)
 
-  return { merged, pending, reworkCount, reworkContext, idleRounds, groupsRun }
+  return { merged, pending, reworkCount, reworkContext, flightMerges, idleRounds, groupsRun }
 }
 
 // A git object name, abbreviated or full. The loop uses the same test before comparing heads.
@@ -247,13 +255,14 @@ export function rehydratePrompt({ waveId, allIssues, targetRepo, targetRepoDir, 
     `                  do NOT renumber or drop them; the loop Number-casts the keys itself),`,
     `    reworkContext = the blob's "reworkContext" object EXACTLY (same string keys; each value is`,
     `                  {reason, head} — copy both, do NOT summarize the reason; the rework flight needs it),`,
+    `    flightMerges = the blob's "flightMerges" object EXACTLY (string issue keys, string values; {} when the blob has none),`,
     `    idleRounds  = the blob's "idleRounds" (integer, default 0),`,
     `    groupsRun   = the blob's "groupsRun" (integer, default 0).`,
     `  If a field is missing from an otherwise-valid blob, default it (merged/pending → [], reworkCount/reworkContext → {},`,
     `  idleRounds/groupsRun → 0). Any issue in [${[...(allIssues ?? [])].map(Number).join(', ')}] that is`,
     `  neither merged nor pending in the blob MUST be added to pending (never silently dropped).`,
     ``,
-    `Return: merged (int[]), pending (int[]), reworkCount (object), reworkContext (object), idleRounds (int), groupsRun (int).`,
+    `Return: merged (int[]), pending (int[]), reworkCount (object), reworkContext (object), flightMerges (object), idleRounds (int), groupsRun (int).`,
   ].join('\n')
 }
 

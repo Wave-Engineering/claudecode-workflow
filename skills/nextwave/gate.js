@@ -262,7 +262,8 @@ export function commutativityVerdict(raw) {
 // outside the plan repo got `no_artifacts` and the gate HELD. The seed step makes the plan state present
 // in the code clone first. Absent, or equal to targetRepoDir, the prompt is byte-identical to before.
 const sameDir = (a, b) => String(a).replace(/\/+$/, '') === String(b).replace(/\/+$/, '')
-export function openPromotionPrPrompt({ waveId, kahunaBranch, integrationBase, targetRepo, targetRepoDir, planId, planRepoDir, issues = [] }) {
+export function openPromotionPrPrompt({ waveId, kahunaBranch, integrationBase, targetRepo, targetRepoDir, planId, planRepoDir, issues = [], flightMerges = {} }) {
+  const mergeLine = flightMergeLine(flightMerges)
   const closeIssues = [...new Set((Array.isArray(issues) ? issues : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b)
   const seed = planRepoDir && !sameDir(planRepoDir, targetRepoDir)
     ? [
@@ -323,6 +324,16 @@ export function openPromotionPrPrompt({ waveId, kahunaBranch, integrationBase, t
           `   ready gate refuses it).`,
           `   When every issue already has its line, do nothing: this step is idempotent on a re-run. Name the issues you added`,
           `   in notes. If the edit FAILS, do not fail the PR-open: return opened as usual and put the failure in notes.`,
+        ]
+      : []),
+    ...(mergeLine
+      ? [
+          ``,
+          `4. How the flights landed (#1544). The engine recorded how each flight was merged into ${kahunaBranch}. Read the PR's body; if no line`,
+          `   starting "Flights landed as:" is in it, append this line, exactly, to the END of the body after a blank line:`,
+          `     ${mergeLine}`,
+          `   Same edit rules as step 3 (the BODY only; GitHub gh pr edit --body-file, GitLab a REST description-only edit). Idempotent: a line`,
+          `   already there is left alone. If the edit FAILS, do not fail the PR-open: put the failure in notes.`,
         ]
       : []),
     ``,
@@ -1285,12 +1296,17 @@ export function pinnedMergeVerdict(report, gradedHead, { allowTrain = false } = 
 // lists for it: an undone merge must not be counted, or cleanupMerged deletes the worktree of a flight
 // about to be reworked and the issue can be closed with nothing landed. Anything else reconcile claims
 // merged without that proof is refused, and the wave halts.
-export function reconciledMerges(rec, handed) {
+//
+// #1544: pr_merge reports the strategy it used in `merge_method` (`direct_squash`, `direct_merge`, ...). Each
+// merges entry is graded against the configured flight merge method (flightMergeVerdict), so a flight that
+// landed any other way is refused; `methods` is {issue: the reported label} for the merges that counted.
+export function reconciledMerges(rec, handed, flightMergeMethod = 'squash') {
   const merges = Array.isArray(rec?.merges) ? rec.merges : []
   const claimed = new Set((rec?.merged || []).map(Number))
   const reworked = new Set((rec?.needs_rework || []).map((r) => Number(r?.issue)))
   const merged = []
   const refused = []
+  const methods = {}
   for (const w of handed) {
     const n = Number(w.issue)
     if (reworked.has(n)) continue
@@ -1305,10 +1321,42 @@ export function reconciledMerges(rec, handed) {
     }
     if (!isMergeSha(m.merge_commit_sha)) { refused.push({ issue: n, reason: 'no merge_commit_sha for its merge' }); continue }
     const v = pinnedMergeVerdict(m, w.head)
-    if (v.landed) merged.push(n)
-    else refused.push({ issue: n, reason: v.reason })
+    if (!v.landed) { refused.push({ issue: n, reason: v.reason }); continue }
+    const mv = flightMergeVerdict(m.merge_method, flightMergeMethod)
+    if (!mv.ok) { refused.push({ issue: n, reason: mv.reason }); continue }
+    merged.push(n)
+    methods[n] = typeof m.merge_method === 'string' && m.merge_method ? m.merge_method : 'unreported'
   }
-  return { merged, refused }
+  return { merged, refused, methods }
+}
+
+// #1544: did pr_merge land the flight the way the wave was told to? `reported` is pr_merge's own
+// `merge_method`. A configured "merge" needs exactly `direct_merge`: the flight's commits are the point, a
+// squash, a rebase, a missing label (a server that ignored the argument) or a queue's own method all fail it,
+// and the engine never falls back. The default "squash" keeps the old behavior (an absent or queue label
+// passes, as before) and refuses only a label that says a merge commit or a rebase landed it.
+export function flightMergeVerdict(reported, configured = 'squash') {
+  const got = typeof reported === 'string' && reported ? reported : null
+  if (configured === 'merge') {
+    if (got === 'direct_merge') return { ok: true }
+    return { ok: false, reason: `flightMergeMethod is "merge" but pr_merge reported merge_method ${got ?? 'none'}, not direct_merge: the flight's commits are not proven preserved, and a flight never falls back to a squash` }
+  }
+  if (got === 'direct_merge' || got === 'direct_rebase') {
+    return { ok: false, reason: `flightMergeMethod is "squash" (the default) but pr_merge reported merge_method ${got}` }
+  }
+  return { ok: true }
+}
+
+// #1544: the one line the promotion PR body carries about how its flights landed, from the durable
+// {issue: label} map. '' when nothing is recorded (the body then gains no line). Mixed labels (a resumed run
+// whose method changed) are listed per issue so the body never claims one method for all.
+export function flightMergeLine(flightMerges) {
+  const entries = Object.entries(flightMerges || {}).filter(([, v]) => typeof v === 'string' && v).sort((a, b) => Number(a[0]) - Number(b[0]))
+  if (!entries.length) return ''
+  const words = { direct_merge: 'merge commits (each flight\'s own commits are on the branch)', direct_squash: 'squash commits (each lists its flight commits)', direct_rebase: 'rebased commits' }
+  const labels = [...new Set(entries.map(([, v]) => v))]
+  if (labels.length === 1) return `Flights landed as: ${words[labels[0]] ?? labels[0]}`
+  return `Flights landed as: ${entries.map(([k, v]) => `#${k} ${words[v] ? v.replace('direct_', '') : v}`).join(', ')}`
 }
 
 // The promotion agent's structured return (side-effect + outcome, not judgment).

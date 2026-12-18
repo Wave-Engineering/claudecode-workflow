@@ -285,6 +285,7 @@ const REHYDRATE = {
         properties: { reason: { type: 'string' }, head: { type: ['string', 'null'] } },
       },
     },
+    flightMerges: { type: 'object', additionalProperties: { type: 'string' } }, // #1544: {issue: pr_merge's merge_method label}
     idleRounds: { type: 'integer' },
     groupsRun: { type: 'integer' },
   },
@@ -338,7 +339,7 @@ const RECONCILE = {
         type: 'object',
         additionalProperties: false,
         required: ['issue'],
-        properties: { issue: { type: 'integer' }, merged: { type: 'boolean' }, merge_commit_sha: { type: 'string' }, pinned_head_sha: { type: 'string' } },
+        properties: { issue: { type: 'integer' }, merged: { type: 'boolean' }, merge_commit_sha: { type: 'string' }, pinned_head_sha: { type: 'string' }, merge_method: { type: 'string' } }, // #1544: pr_merge's own merge_method, as returned
       },
     },
     needs_rework: {
@@ -556,7 +557,7 @@ async function persistIteration(state) {
   const blob = toBlob({
     waveId: WAVE_ID,
     merged: state.merged, pending: state.pending,
-    reworkCount: state.reworkCount, reworkContext: state.reworkContext, idleRounds: state.idleRounds, groupsRun: state.groupsRun,
+    reworkCount: state.reworkCount, reworkContext: state.reworkContext, flightMerges, idleRounds: state.idleRounds, groupsRun: state.groupsRun,
   })
   const newlyMerged = [...(state.newlyMerged || [])].map(Number)
   const path = blobPath(STATE_REPO_DIR, WAVE_ID)
@@ -589,7 +590,7 @@ async function persistTerminal(disposition, detail) {
   // The terminal blob carries the FINAL loop state via closure (initialized before any call).
   const blob = toBlob({
     waveId: WAVE_ID,
-    merged, pending, reworkCount, reworkContext: reworkCtx, idleRounds, groupsRun: groupsRunBase + groupsRun.length,
+    merged, pending, reworkCount, reworkContext: reworkCtx, flightMerges, idleRounds, groupsRun: groupsRunBase + groupsRun.length,
     terminal: { disposition, detail, at: null }, // `at` stamped by the persist agent at write time
   })
   const path = blobPath(STATE_REPO_DIR, WAVE_ID)
@@ -843,7 +844,7 @@ function workerPrompt(n, worktree, rework = null) {
 // #1356: `built` is only the flights the flight CI node graded green; each carries pr_number and the
 // graded head, and reconcile merges each PR pinned to that head. It no longer opens PRs.
 function primeReconcilePrompt(built, merged) {
-  const list = built.map((w) => `   - issue #${w.issue}: branch ${w.branch} in ${w.worktree} (status ${w.status}), PR #${w.pr_number}, graded head ${w.head}`).join('\n')
+  const list = built.map((w) => `   - issue #${w.issue}: branch ${w.branch} in ${w.worktree} (status ${w.status})${reworkCount[Number(w.issue)] > 0 ? `, REWORK #${reworkCount[Number(w.issue)]}` : ''}, PR #${w.pr_number}, graded head ${w.head}`).join('\n')
   return [
     `You are the wave PRIME reconcile node for wave ${WAVE_ID} of ${TARGET_REPO} — the ONLY node with the`,
     `cross-flight view. Integrate this group's flights into ${KAHUNA_BRANCH} and detect interface breaks.`,
@@ -881,11 +882,13 @@ function primeReconcilePrompt(built, merged) {
       ? [
           `   ALSO pass merge_method="merge" to that call (#1544): a MERGE COMMIT, not a squash, so the flight's own commits (each finding's`,
           `   fix and its paired red test) stay reachable from ${KAHUNA_BRANCH} for the reviewer. Pass no squash_message. If pr_merge's schema`,
-          `   has no merge_method parameter (sdlc older than v5.5.0) or refuses the argument, merge NOTHING: return blocked=true with`,
-          `   block_reason "flightMergeMethod merge needs sdlc pr_merge merge_method (sdlc >= 5.5.0): <the refusal>". Never fall back to a squash.`,
+          `   has no merge_method parameter (sdlc older than v4.3.0) or refuses the argument, merge NOTHING: return blocked=true with`,
+          `   block_reason "flightMergeMethod merge needs sdlc pr_merge merge_method (sdlc >= 4.3.0): <the refusal>". Never fall back to a squash.`,
+          `   A repo that does not allow merge commits refuses the call: that is a merge refusal (below), not a reason to squash.`,
         ]
       : [
           `   ALSO pass squash_message to that call (#1544), which keeps the flight's history in text: the flight PR's title, a blank line,`,
+          `   then, ONLY for a flight whose line above says REWORK #K, the line "Rework: K" and a blank line, then`,
           `   "Flight commits:", then one "<sha7> <subject>" line per commit of the flight, oldest first, from`,
           `     git -C <its worktree> fetch -q origin ${KAHUNA_BRANCH} && git -C <its worktree> log --reverse --format='%h %s' origin/${KAHUNA_BRANCH}..<its graded head>`,
           `   Read that output; do not write the list from memory. If the log cannot be read, merge with the title alone and say so in notes.`,
@@ -898,6 +901,8 @@ function primeReconcilePrompt(built, merged) {
     `   pending) is not a merge: leave that flight out of merged and report it in needs_rework the same way.`,
     `   For each flight you list in merged, put {issue, merged, merge_commit_sha, pinned_head_sha} in merges,`,
     `   copied from pr_merge's response as returned; leave pinned_head_sha out if the response has none.`,
+    `   Also copy pr_merge's merge_method into that entry as returned, and leave it out if the response has none (#1544): the workflow`,
+    `   checks it against the configured method${FLIGHT_MERGE_METHOD === 'merge' ? ', and a flight not merged with a merge commit is refused' : ', and a flight a merge commit or a rebase landed is refused'}.`,
     `   sdlc v5.1.x pins but does not echo, and anything before v5.1.0 drops the pin without a word and`,
     `   merges unpinned, so no echo means no pin: the workflow checks each echo itself.`,
     `4. If a flight's code BREAKS another's interface (signature mismatch surfaced at integration): UNDO just that`,
@@ -1040,6 +1045,7 @@ let lastRework = []
 const reworkConflicts = {} // #1521: issue → files its kahuna merge conflicted in (set by setupWorktrees, read by workerPrompt)
 const reworkBaseHead = {} // #1521: issue → the rework branch's head AFTER the kahuna merge (a worker that changes nothing returns it)
 const reworkCtx = Object.fromEntries(Object.entries(seed.reworkContext || {}).map(([k, v]) => [Number(k), v]))
+const flightMerges = Object.fromEntries(Object.entries(seed.flightMerges || {}).filter(([, v]) => typeof v === 'string' && v)) // #1544: {issue: how pr_merge landed it}; persisted so a resume and the promotion body can say which method
 // #1539: apply the `reopen` launch arg to the rehydrated state, before the loop plans anything. An issue in
 // `merged` goes back to `pending` with a rework context and ONE more count on the SAME counter reconcile's
 // reworks use, so a late finding cannot loop forever. Applying it twice is a no-op (already pending with a
@@ -1234,8 +1240,9 @@ while (true) {
   if (ignored.length) log(`[#1213/#1356] ignoring reconcile's report on flight(s) it was not given: #${[...new Set(ignored)].join(', #')}`)
   // #1356 review: reconcile's merged list is a claim. A flight counts only on a merges entry with its
   // merge commit and a pin echo equal to its graded head; a claim without one halts the wave below.
-  const pinned = reconciledMerges(rec, proceeding)
+  const pinned = reconciledMerges(rec, proceeding, FLIGHT_MERGE_METHOD)
   for (const r of pinned.refused) log(`[#1356] flight #${r.issue} not counted merged: ${r.reason}`)
+  for (const n of pinned.merged) { flightMerges[n] = pinned.methods[n]; log(`[#1544] flight #${n} landed as ${pinned.methods[n]} (flightMergeMethod ${FLIGHT_MERGE_METHOD})`) }
   const newlyMerged = [...new Set([...integrated, ...pinned.merged])].filter((n) => !merged.has(n))
   const reworked = [...ciRework, ...(rec.needs_rework || []).filter((r) => handed.has(Number(r.issue)))]
   newlyMerged.forEach((n) => { merged.add(n); pending.delete(n); delete reworkCtx[n] })
@@ -1252,6 +1259,7 @@ while (true) {
     }
     pending.add(ri) // surfaced dep → re-opened → next group
     merged.delete(ri)
+    delete flightMerges[ri] // #1544: a re-opened flight has not landed; its next merge records afresh
     lastRework.push(r)
     log(`Surfaced dependency: #${ri} re-opened (rework #${reworkCount[ri]}) — ${r.reason}`)
   }
@@ -1296,7 +1304,7 @@ if (!halt && pending.size === 0) {
   // the gate has weighed all four signals. If the PR can't be opened (kahuna branch/artifacts
   // missing), the gate HOLDs — we cannot prove a wave we cannot even PR (conservative, §3.4).
   const prOpen = await teeAgent(
-    openPromotionPrPrompt({ waveId: WAVE_ID, kahunaBranch: KAHUNA_BRANCH, integrationBase: INTEGRATION_BASE, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR, planId: PLAN_ID, planRepoDir: PLAN_REPO_DIR, issues: ALL_ISSUES }),
+    openPromotionPrPrompt({ waveId: WAVE_ID, kahunaBranch: KAHUNA_BRANCH, integrationBase: INTEGRATION_BASE, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR, planId: PLAN_ID, planRepoDir: PLAN_REPO_DIR, issues: ALL_ISSUES, flightMerges }),
     { label: 'gate:open-pr', phase: 'Trust gate', schema: OPEN_PR_RESULT, agentType: 'general-purpose' },
   ).catch((e) => {
     log(`[#5] open promotion PR soft-fail → gate HOLDs (no PR to verify): ${e?.message || e}`)

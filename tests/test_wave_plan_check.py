@@ -509,7 +509,7 @@ def _note(block: str) -> str:
     return f"Dispatch record, amendment 1.\n\n```yaml\n{block}```\n\nWhy: because.\n"
 
 
-def _run_record(tmp_path: Path, record_text: str, *, extra=("--launch-args",), plan=None, stdin: str | None = None):
+def _run_record(tmp_path: Path, record_text: str, *, extra=("--launch-args",), plan=None, stdin: str | None = None, env=None):
     rec = tmp_path / "record.md"
     rec.write_text(record_text, encoding="utf-8")
     plan_path = tmp_path / "plan.json"
@@ -518,7 +518,7 @@ def _run_record(tmp_path: Path, record_text: str, *, extra=("--launch-args",), p
     ws_path.write_text(_md_table(WORKSPACE_ROWS), encoding="utf-8")
     argv = [sys.executable, str(SCRIPT), str(plan_path), "--workspace", str(ws_path), *extra]
     argv += ["--record", "-"] if stdin is not None else ["--record", str(rec)]
-    return subprocess.run(argv, capture_output=True, text=True, input=stdin)
+    return subprocess.run(argv, capture_output=True, text=True, input=stdin, env=env)
 
 
 def _objs(out: subprocess.CompletedProcess) -> list[dict]:
@@ -535,11 +535,72 @@ def test_record_ci_authoritative_true_emits_the_arg_only_for_that_wave(tmp_path:
 
 @pytest.mark.parametrize("method", ["squash", "merge"])
 def test_record_flight_merge_emits_flight_merge_method_only_for_that_wave(tmp_path: Path, method: str) -> None:
-    out = _run_record(tmp_path, _note(_record_yaml(w1_extra=f"      flight_merge: {method}\n")))
+    out = _run_record(tmp_path, _note(_record_yaml(w1_extra=f"      flight_merge: {method}\n")), extra=("--launch-args", "--no-forge-probe"))
     assert out.returncode == 0, out.stdout + out.stderr
     objs = _objs(out)
     assert objs[0]["flightMergeMethod"] == method
     assert "flightMergeMethod" not in objs[1]
+
+
+def _stub_gh(tmp_path: Path, repo_json: str, rules_json: str | None = None, fail: bool = False) -> dict:
+    """A `gh` on PATH that answers `gh api repos/<slug>` and `.../rules/branches/<b>` from canned JSON."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    (tmp_path / "repo.json").write_text(repo_json, encoding="utf-8")
+    (tmp_path / "rules.json").write_text(rules_json if rules_json is not None else "[]", encoding="utf-8")
+    gh = bindir / "gh"
+    gh.write_text(
+        "#!/bin/sh\n"
+        + ('echo "HTTP 401" >&2; exit 1\n' if fail else "")
+        + f'case "$2" in\n  */rules/branches/*) cat "{tmp_path}/rules.json" ;;\n  repos/*) cat "{tmp_path}/repo.json" ;;\nesac\n',
+        encoding="utf-8",
+    )
+    gh.chmod(0o755)
+    return {**os.environ, "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}"}
+
+
+_MERGE_NOTE = "      flight_merge: merge\n"
+
+
+def test_flight_merge_merge_passes_when_the_repo_takes_merge_commits(tmp_path: Path) -> None:
+    env = _stub_gh(tmp_path, '{"allow_merge_commit": true}')
+    out = _run_record(tmp_path, _note(_record_yaml(w1_extra=_MERGE_NOTE)), env=env)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert _objs(out)[0]["flightMergeMethod"] == "merge"
+
+
+def test_flight_merge_merge_fails_before_launch_naming_the_repo_that_refuses(tmp_path: Path) -> None:
+    env = _stub_gh(tmp_path, '{"allow_merge_commit": false}')
+    out = _run_record(tmp_path, _note(_record_yaml(w1_extra=_MERGE_NOTE)), env=env)
+    assert out.returncode == 1, out.stdout + out.stderr
+    assert "FAIL flight-merge-refused: wave wave-1" in out.stdout
+    assert PROVIDER in out.stdout and "allow_merge_commit is off" in out.stdout
+    assert _objs(out) == [], "a refused wave prints no launch args"
+
+
+def test_flight_merge_merge_fails_when_a_ruleset_allows_only_squash(tmp_path: Path) -> None:
+    rules = '[{"type": "pull_request", "parameters": {"allowed_merge_methods": ["squash"]}}]'
+    env = _stub_gh(tmp_path, '{"allow_merge_commit": true}', rules)
+    out = _run_record(tmp_path, _note(_record_yaml(w1_extra=_MERGE_NOTE)), env=env)
+    assert out.returncode == 1, out.stdout + out.stderr
+    assert "FAIL flight-merge-refused" in out.stdout and "allows only ['squash']" in out.stdout
+
+
+def test_flight_merge_merge_unreadable_forge_fails_closed_and_the_flag_skips_it(tmp_path: Path) -> None:
+    env = _stub_gh(tmp_path, "{}", fail=True)
+    out = _run_record(tmp_path, _note(_record_yaml(w1_extra=_MERGE_NOTE)), env=env)
+    assert out.returncode == 1, out.stdout + out.stderr
+    assert "FAIL flight-merge-unreadable: wave wave-1" in out.stdout
+    skipped = _run_record(tmp_path, _note(_record_yaml(w1_extra=_MERGE_NOTE)), extra=("--launch-args", "--no-forge-probe"), env=env)
+    assert skipped.returncode == 0, skipped.stdout + skipped.stderr
+    assert "WARN flight-merge-unchecked: wave wave-1" in skipped.stdout
+
+
+def test_flight_merge_squash_and_absent_never_ask_the_forge(tmp_path: Path) -> None:
+    env = _stub_gh(tmp_path, "{}", fail=True)  # any forge call would fail the check
+    for extra in ("      flight_merge: squash\n", ""):
+        out = _run_record(tmp_path, _note(_record_yaml(w1_extra=extra)), env=env)
+        assert out.returncode == 0, out.stdout + out.stderr
 
 
 def test_record_flight_merge_absent_emits_no_key(tmp_path: Path) -> None:

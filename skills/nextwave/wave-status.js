@@ -52,6 +52,13 @@ export function toBlob(state) {
     if (!Number.isFinite(n) || mergedSet.has(n) || !v || typeof v.reason !== 'string') continue
     reworkContext[String(n)] = { reason: v.reason, head: typeof v.head === 'string' ? v.head : null }
   }
+  // #1544: how each merged flight actually landed ({issue: pr_merge's merge_method label}), so the
+  // promotion body and a resumed run can say which method was used. Only a still-merged issue keeps one.
+  const flightMerges = {}
+  for (const [k, v] of Object.entries(state.flightMerges ?? {})) {
+    const n = Number(k)
+    if (Number.isFinite(n) && mergedSet.has(n) && typeof v === 'string' && v) flightMerges[String(n)] = v
+  }
   return {
     waveId: state.waveId ?? null,
     schema: 1, // blob schema version — lets rehydrate() (#686) detect/upgrade old shapes
@@ -61,6 +68,7 @@ export function toBlob(state) {
     pending: intList(state.pending),
     reworkCount: rework,
     reworkContext,
+    flightMerges,
     idleRounds: Number(state.idleRounds) || 0,
     groupsRun: Number(state.groupsRun) || 0,
     // ── terminal disposition (written by persistTerminal; absent until the wave ends) ──
