@@ -101,6 +101,16 @@ def test_unreadable_server_is_neither_present_nor_absent(repos: dict[str, Path],
     assert out.returncode not in (0, 2), f"an unreadable server must not read as absent (exit {out.returncode})"
 
 
+def test_git_renames_a_checked_out_branch_silently_so_the_prompt_checks_worktrees(repos: dict[str, Path]) -> None:
+    """Why step 3 reads `worktree list --porcelain` first: `branch -m` does not refuse a checked-out branch."""
+    target = repos["target"]
+    git(target, "switch", "-q", "-c", KAHUNA)
+    assert f"branch refs/heads/{KAHUNA}" in git(target, "worktree", "list", "--porcelain").stdout, "the guard's line is there"
+    renamed = git(target, "branch", "-m", KAHUNA, f"stale/{KAHUNA}-abc1234", check=False)
+    assert renamed.returncode == 0, "git itself would not have stopped the rename"
+    assert git(target, "rev-parse", "--verify", "-q", f"refs/heads/{KAHUNA}", check=False).returncode != 0
+
+
 def test_a_stale_local_branch_is_moved_aside_never_deleted(repos: dict[str, Path]) -> None:
     old = _publish_kahuna(repos)
     target = repos["target"]

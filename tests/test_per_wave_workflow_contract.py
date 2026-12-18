@@ -319,6 +319,11 @@ class TestKahunaBootstrap:
         assert "branch -m ${KAHUNA_BRANCH} stale/${KAHUNA_BRANCH}-$s" in p and "server has said the branch is absent" in p, (
             "a stale local branch is renamed aside, and only after the server says the remote branch is absent"
         )
+        assert "rev-parse --verify -q refs/heads/${KAHUNA_BRANCH}" in p, "the rename runs only when a local branch exists"
+        assert "worktree list --porcelain" in p and '"branch refs/heads/${KAHUNA_BRANCH}"' in p, (
+            "a branch checked out in a worktree is ready:false: git renames it silently"
+        )
+        assert "ONE shell invocation" in p, "the sha variable and the rename share one invocation"
         assert "If the rename fails" in p and "ready:false" in p, "a rename that fails is ready:false, not an improvisation"
         assert "FIRST whitespace-separated field" in p, "head_sha is the sha field of the ls-remote line"
 

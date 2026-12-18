@@ -2509,7 +2509,7 @@ const params = parseArgs(typeof args !== 'undefined' ? args : undefined) // #1: 
 // #1543: the engine's own fingerprint. bundle.mjs replaces this placeholder with the md5 of the bundle taken with the
 // placeholder still in it. Unbundled, it stays a non-hash and persist:terminal is told to write null: the agent is
 // never asked to find the engine script.
-const ENGINE_FINGERPRINT = '532e0e9ffb34410bc284043bb53b57f7'
+const ENGINE_FINGERPRINT = '27bff408c566d6ea5d1ad9a38ea0f05c'
 const WAVE_ID = params.waveId ?? 'W-?'
 const TARGET_REPO = params.targetRepo ?? 'Wave-Engineering/ccwork-testtarget' // owner/repo for gh -R scoping
 const TARGET_REPO_DIR = params.targetRepoDir ?? '/home/bakerb/sandbox/github/ccwork-testtarget' // clone the worktrees attach to
@@ -3354,11 +3354,16 @@ const kahunaBootstrap = await agent(
     `3. Otherwise (the server has no such branch) cut it from the integration base and publish it. A LOCAL branch of`,
     `   that name left from an earlier run, with no remote counterpart, is stale and must be cleared out of the way, but`,
     `   NEVER deleted: the server may be missing it for a reason other than a promotion, and the local branch could then`,
-    `   be the only copy. Only now that the server has said the branch is absent, and only when a local one exists:`,
-    `     s=$(git -C ${TARGET_REPO_DIR} rev-parse --short=7 refs/heads/${KAHUNA_BRANCH})`,
-    `     git -C ${TARGET_REPO_DIR} branch -m ${KAHUNA_BRANCH} stale/${KAHUNA_BRANCH}-$s`,
-    `   and say in notes that you moved it and to what. If the rename fails (the branch is checked out here or in another`,
-    `   worktree), return ready:false with the error: do not improvise.`,
+    `   be the only copy. Only now that the server has said the branch is absent, check whether a local one exists:`,
+    `     git -C ${TARGET_REPO_DIR} rev-parse --verify -q refs/heads/${KAHUNA_BRANCH}`,
+    `   Exit non-zero = there is none: skip to the cut below. Otherwise FIRST make sure no worktree has it checked out`,
+    `   (git renames a checked-out branch without complaint, which would leave a worktree on the stale name):`,
+    `     git -C ${TARGET_REPO_DIR} worktree list --porcelain`,
+    `   If a "branch refs/heads/${KAHUNA_BRANCH}" line is there, return ready:false naming that worktree. Do not improvise.`,
+    `   Then move it aside, both commands in ONE shell invocation (the variable does not survive between calls):`,
+    `     s=$(git -C ${TARGET_REPO_DIR} rev-parse --short=7 refs/heads/${KAHUNA_BRANCH}) && git -C ${TARGET_REPO_DIR} branch -m ${KAHUNA_BRANCH} stale/${KAHUNA_BRANCH}-$s`,
+    `   and say in notes that you moved it and to what. If the rename fails (a ref of that name already exists), return`,
+    `   ready:false with the error.`,
     `     git -C ${TARGET_REPO_DIR} branch ${KAHUNA_BRANCH} origin/${INTEGRATION_BASE}`,
     `     git -C ${TARGET_REPO_DIR} push -u origin ${KAHUNA_BRANCH}`,
     `   The base is ${INTEGRATION_BASE} — NEVER the protected branch (${PROTECTED_BRANCH}) when those`,
