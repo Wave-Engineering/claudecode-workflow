@@ -170,7 +170,11 @@ export function persistIterationPrompt({ waveId, targetRepo, kahunaBranch, newly
 // #1543: the engine's own fingerprint is computed at build time (bundle.mjs) and handed in, so the agent never has to
 // find the engine script. 32 lowercase hex, or null (an unbundled source run, or anything else).
 export const ENGINE_FINGERPRINT_RE = /^[0-9a-f]{32}$/
-export function persistTerminalPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch, integrationBase, disposition, detail, blob, path, trajectoryEntry, engineFingerprint = null }) {
+// #1542: `stateRepoDir` is the clone that holds the wave's state (`path`, and the .claude/status/ the CLI resolves): the
+// plan repo in a cross-repo run, else the wave's own clone (the default, so a single-repo prompt is unchanged). The git
+// diff in STEP 3a is still the target clone's: that is where the wave's files are.
+export function persistTerminalPrompt({ waveId, targetRepo, targetRepoDir, stateRepoDir = targetRepoDir, kahunaBranch, integrationBase, disposition, detail, blob, path, trajectoryEntry, engineFingerprint = null }) {
+  const stateClone = stateRepoDir === targetRepoDir ? 'the target clone' : 'the plan clone (not the target clone: the wave state lives there)'
   return [
     `You are the wave-status PERSISTENCE node for wave ${waveId} of ${targetRepo}. Record the wave's`,
     `TERMINAL disposition durably + idempotently, then return. Do NOT do any other work.`,
@@ -183,10 +187,10 @@ export function persistTerminalPrompt({ waveId, targetRepo, targetRepoDir, kahun
     ...(disposition === 'promoted'
       ? [
           `STEP 1 — wave-completion record (idempotent, PROMOTED): the wave landed on ${integrationBase},`,
-          `  so mark it COMPLETED and advance the campaign pointer. Run FROM the target clone`,
+          `  so mark it COMPLETED and advance the campaign pointer. Run FROM ${stateClone}`,
           `  so the CLI resolves the same .claude/status/ that holds the blob (the pre-flight`,
           `  'command -v wave-status' probe guarantees the deployed console command is on PATH):`,
-          `    cd ${targetRepoDir} && wave-status complete ${waveId}`,
+          `    cd ${stateRepoDir} && wave-status complete ${waveId}`,
           `  Pass the waveId EXPLICITLY (never rely on current_wave — ENG-1/#846: keying off a drifted`,
           `  current_wave marks the wrong wave). 'complete' is idempotent for an already-completed wave.`,
         ]
@@ -195,9 +199,9 @@ export function persistTerminalPrompt({ waveId, targetRepo, targetRepoDir, kahun
           `  (gate HOLD/SKIPPED, reconcile-blocked, or PASS-not-promoted). Mark it HELD and do`,
           `  NOT advance the campaign pointer — NEVER call 'complete' on a held wave (ENG-1/#846: a`,
           `  'completed' write on a non-promoted exit corrupts durable resume/prune state). Run FROM`,
-          `  the target clone so the CLI resolves the same .claude/status/ (the pre-flight`,
+          `  ${stateClone} so the CLI resolves the same .claude/status/ (the pre-flight`,
           `  'command -v wave-status' probe guarantees the deployed console command is on PATH):`,
-          `    cd ${targetRepoDir} && wave-status hold-wave ${waveId} --detail <detail>`,
+          `    cd ${stateRepoDir} && wave-status hold-wave ${waveId} --detail <detail>`,
           `  Pass the waveId EXPLICITLY. Quote <detail> safely for your shell (it may contain colons/`,
           `  apostrophes); the exact detail is: ${JSON.stringify(detail)}. 'hold-wave' is idempotent`,
           `  (re-holding only refreshes the detail).`,
@@ -237,11 +241,11 @@ export function persistTerminalPrompt({ waveId, targetRepo, targetRepoDir, kahun
     `       routinely contain apostrophes ("doesn't", "can't"), which would break an inline '...'`,
     `       command — WRITE the merged JSON to a temp file (e.g. ${path}.traj.json) and pass that`,
     `       FILE PATH to the CLI (trajectory-append accepts a path OR '-'). Use the deployed`,
-    `       'wave-status' console command run FROM the target clone so it resolves the same`,
+    `       'wave-status' console command run FROM ${stateClone} so it resolves the same`,
     `       .claude/status/ that holds the blob above (NOT 'python3 -m wave_status', which only`,
     `       resolves inside the kit repo; the pre-flight 'command -v wave-status' probe guarantees it):`,
     `         printf '%s' <merged-entry-json> > ${path}.traj.json   # write via your file-write tool, not shell`,
-    `         cd ${targetRepoDir} && wave-status trajectory-append ${waveId} ${path}.traj.json`,
+    `         cd ${stateRepoDir} && wave-status trajectory-append ${waveId} ${path}.traj.json`,
     `       The upsert is idempotent per wave id (re-running OVERWRITES this wave's entry); the temp`,
     `       file may be left in place or removed.`,
     `       Base entry (do NOT change these fields; only ADD files_touched + engine_fingerprint):`,

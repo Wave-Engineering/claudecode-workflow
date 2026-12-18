@@ -188,7 +188,11 @@ function persistIterationPrompt({ waveId, targetRepo, kahunaBranch, newlyMerged,
 // #1543: the engine's own fingerprint is computed at build time (bundle.mjs) and handed in, so the agent never has to
 // find the engine script. 32 lowercase hex, or null (an unbundled source run, or anything else).
 const ENGINE_FINGERPRINT_RE = /^[0-9a-f]{32}$/
-function persistTerminalPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch, integrationBase, disposition, detail, blob, path, trajectoryEntry, engineFingerprint = null }) {
+// #1542: `stateRepoDir` is the clone that holds the wave's state (`path`, and the .claude/status/ the CLI resolves): the
+// plan repo in a cross-repo run, else the wave's own clone (the default, so a single-repo prompt is unchanged). The git
+// diff in STEP 3a is still the target clone's: that is where the wave's files are.
+function persistTerminalPrompt({ waveId, targetRepo, targetRepoDir, stateRepoDir = targetRepoDir, kahunaBranch, integrationBase, disposition, detail, blob, path, trajectoryEntry, engineFingerprint = null }) {
+  const stateClone = stateRepoDir === targetRepoDir ? 'the target clone' : 'the plan clone (not the target clone: the wave state lives there)'
   return [
     `You are the wave-status PERSISTENCE node for wave ${waveId} of ${targetRepo}. Record the wave's`,
     `TERMINAL disposition durably + idempotently, then return. Do NOT do any other work.`,
@@ -201,10 +205,10 @@ function persistTerminalPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch
     ...(disposition === 'promoted'
       ? [
           `STEP 1 — wave-completion record (idempotent, PROMOTED): the wave landed on ${integrationBase},`,
-          `  so mark it COMPLETED and advance the campaign pointer. Run FROM the target clone`,
+          `  so mark it COMPLETED and advance the campaign pointer. Run FROM ${stateClone}`,
           `  so the CLI resolves the same .claude/status/ that holds the blob (the pre-flight`,
           `  'command -v wave-status' probe guarantees the deployed console command is on PATH):`,
-          `    cd ${targetRepoDir} && wave-status complete ${waveId}`,
+          `    cd ${stateRepoDir} && wave-status complete ${waveId}`,
           `  Pass the waveId EXPLICITLY (never rely on current_wave — ENG-1/#846: keying off a drifted`,
           `  current_wave marks the wrong wave). 'complete' is idempotent for an already-completed wave.`,
         ]
@@ -213,9 +217,9 @@ function persistTerminalPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch
           `  (gate HOLD/SKIPPED, reconcile-blocked, or PASS-not-promoted). Mark it HELD and do`,
           `  NOT advance the campaign pointer — NEVER call 'complete' on a held wave (ENG-1/#846: a`,
           `  'completed' write on a non-promoted exit corrupts durable resume/prune state). Run FROM`,
-          `  the target clone so the CLI resolves the same .claude/status/ (the pre-flight`,
+          `  ${stateClone} so the CLI resolves the same .claude/status/ (the pre-flight`,
           `  'command -v wave-status' probe guarantees the deployed console command is on PATH):`,
-          `    cd ${targetRepoDir} && wave-status hold-wave ${waveId} --detail <detail>`,
+          `    cd ${stateRepoDir} && wave-status hold-wave ${waveId} --detail <detail>`,
           `  Pass the waveId EXPLICITLY. Quote <detail> safely for your shell (it may contain colons/`,
           `  apostrophes); the exact detail is: ${JSON.stringify(detail)}. 'hold-wave' is idempotent`,
           `  (re-holding only refreshes the detail).`,
@@ -255,11 +259,11 @@ function persistTerminalPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch
     `       routinely contain apostrophes ("doesn't", "can't"), which would break an inline '...'`,
     `       command — WRITE the merged JSON to a temp file (e.g. ${path}.traj.json) and pass that`,
     `       FILE PATH to the CLI (trajectory-append accepts a path OR '-'). Use the deployed`,
-    `       'wave-status' console command run FROM the target clone so it resolves the same`,
+    `       'wave-status' console command run FROM ${stateClone} so it resolves the same`,
     `       .claude/status/ that holds the blob above (NOT 'python3 -m wave_status', which only`,
     `       resolves inside the kit repo; the pre-flight 'command -v wave-status' probe guarantees it):`,
     `         printf '%s' <merged-entry-json> > ${path}.traj.json   # write via your file-write tool, not shell`,
-    `         cd ${targetRepoDir} && wave-status trajectory-append ${waveId} ${path}.traj.json`,
+    `         cd ${stateRepoDir} && wave-status trajectory-append ${waveId} ${path}.traj.json`,
     `       The upsert is idempotent per wave id (re-running OVERWRITES this wave's entry); the temp`,
     `       file may be left in place or removed.`,
     `       Base entry (do NOT change these fields; only ADD files_touched + engine_fingerprint):`,
@@ -491,9 +495,13 @@ function q(s) {
 // rehydrate: read the durable blob and return the REHYDRATE loop seed. The agent reads the
 // file (cheap read-only op); the per-wave workflow seeds its loop variables from the return.
 // Cold start (no file) → all issues pending. Warm start → the persisted loop core, faithfully.
-function rehydratePrompt({ waveId, allIssues, targetRepo, targetRepoDir }) {
-  const path = blobPath(targetRepoDir, waveId)
-  const dir = statusDir(targetRepoDir)
+// #1542: `stateRepoDir` is the clone that holds the wave's state, the plan repo in a cross-repo run (else the wave's own
+// clone, the default). An earlier engine wrote the blob into the target clone instead; that file is read as a fallback
+// when the plan repo has none, so a wave halted before the fix still resumes.
+function rehydratePrompt({ waveId, allIssues, targetRepo, targetRepoDir, stateRepoDir = targetRepoDir }) {
+  const path = blobPath(stateRepoDir, waveId)
+  const dir = statusDir(stateRepoDir)
+  const legacy = stateRepoDir !== targetRepoDir ? blobPath(targetRepoDir, waveId) : null
   return [
     `You are the wave REHYDRATE node for wave ${waveId} of ${targetRepo}. Your ONLY job: read the durable`,
     `wave-status blob and return the loop seed so a cold-started run resumes exactly where it died (§3.3).`,
@@ -501,7 +509,12 @@ function rehydratePrompt({ waveId, allIssues, targetRepo, targetRepoDir }) {
     ``,
     `STEP 1 — read the durable blob (durable resume state lives under .claude/status/, NEVER /tmp):`,
     `  Read the file: ${path}`,
-    `  (Its parent dir is ${dir}. If the file does NOT exist, this is a COLD START.)`,
+    ...(legacy
+      ? [
+          `  If that file does NOT exist, read ${legacy} instead, the place an earlier engine wrote it (read it only: never write there).`,
+          `  (Its parent dir is ${dir}. If neither file exists, this is a COLD START.)`,
+        ]
+      : [`  (Its parent dir is ${dir}. If the file does NOT exist, this is a COLD START.)`]),
     ``,
     `STEP 2 — return the loop seed:`,
     `  COLD START (file absent / empty / unparseable JSON): return`,
@@ -2431,7 +2444,7 @@ const params = parseArgs(typeof args !== 'undefined' ? args : undefined) // #1: 
 // #1543: the engine's own fingerprint. bundle.mjs replaces this placeholder with the md5 of the bundle taken with the
 // placeholder still in it. Unbundled, it stays a non-hash and persist:terminal is told to write null: the agent is
 // never asked to find the engine script.
-const ENGINE_FINGERPRINT = '2e5833d1759e8d19eda8428fa20b71db'
+const ENGINE_FINGERPRINT = '9ca4e89c3cbafe2b7464b39d9e804b2a'
 const WAVE_ID = params.waveId ?? 'W-?'
 const TARGET_REPO = params.targetRepo ?? 'Wave-Engineering/ccwork-testtarget' // owner/repo for gh -R scoping
 const TARGET_REPO_DIR = params.targetRepoDir ?? '/home/bakerb/sandbox/github/ccwork-testtarget' // clone the worktrees attach to
@@ -2516,6 +2529,10 @@ const PLAN_ID = params.planId ?? null // wave plan id — wave_finalize needs it
 // #1502: the clone that holds the wave plan, when it is not this wave's clone (cross-repo feature, or a plan
 // repo that owns no wave). The PR-open node seeds the plan state from it into TARGET_REPO_DIR. Absent: no seed.
 const PLAN_REPO_DIR = params.planRepoDir ?? null
+// #1542: the clone that holds this wave's STATE (the loop blob, and what `wave-status complete|hold-wave|trajectory-append`
+// write): the plan repo when there is a separate one, else the wave's own clone. Writing it into the target clone left the
+// plan repo's state saying `pending` after a halt, and `hold-wave` (run in a clone with no state.json) exiting 2.
+const STATE_REPO_DIR = typeof PLAN_REPO_DIR === 'string' && PLAN_REPO_DIR.length > 0 ? PLAN_REPO_DIR : TARGET_REPO_DIR
 // #1504: the repo's declared full gate jobs, `{ jobs: [...], trigger?: '...' }`. Absent (undefined or null): the
 // gate weighs its four signals as before. Present, in ANY shape, it adds a fifth: a malformed value HOLDs
 // (fullPipelineVerdict), so a typo in the launch args can never turn the check off.
@@ -2798,7 +2815,7 @@ function flightdeckWaveBegin() {
 // resume.js parseRehydrate (unit-tested); the agent is the file read the script can't do itself.
 async function rehydrate() {
   const seed = await teeAgent(
-    rehydratePrompt({ waveId: WAVE_ID, allIssues: ALL_ISSUES, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR }) + '\n' + flightdeckWaveBegin(),
+    rehydratePrompt({ waveId: WAVE_ID, allIssues: ALL_ISSUES, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR, stateRepoDir: STATE_REPO_DIR }) + '\n' + flightdeckWaveBegin(),
     { label: 'rehydrate', phase: 'Rehydrate', schema: REHYDRATE, agentType: 'general-purpose' },
   ).catch((e) => {
     // A rehydrate failure must NOT kill the resume — degrade to cold start (re-do, never crash on
@@ -2833,7 +2850,7 @@ async function persistIteration(state) {
     reworkCount: state.reworkCount, reworkContext: state.reworkContext, idleRounds: state.idleRounds, groupsRun: state.groupsRun,
   })
   const newlyMerged = [...(state.newlyMerged || [])].map(Number)
-  const path = blobPath(TARGET_REPO_DIR, WAVE_ID)
+  const path = blobPath(STATE_REPO_DIR, WAVE_ID)
   await agent(
     // #1046/#1052: inCampaign moves the PLATFORM issue-close to the campaign's release node (the
     // work is not delivered until trunk is written); durable engine state is still recorded here.
@@ -2866,7 +2883,7 @@ async function persistTerminal(disposition, detail) {
     merged, pending, reworkCount, reworkContext: reworkCtx, idleRounds, groupsRun: groupsRunBase + groupsRun.length,
     terminal: { disposition, detail, at: null }, // `at` stamped by the persist agent at write time
   })
-  const path = blobPath(TARGET_REPO_DIR, WAVE_ID)
+  const path = blobPath(STATE_REPO_DIR, WAVE_ID)
   // #748 — the wave's terminal entry for the durable cross-wave trajectory (the #745/#750
   // judgment seed). The SCRIPT authors every field it already knows (reliable, no agent
   // guesswork); the persist agent adds ONLY the two shell-derived catalog fields
@@ -2898,7 +2915,7 @@ async function persistTerminal(disposition, detail) {
     // label==='promoted'); `held` is a plain step. Keyed on AID (the campaign),
     // so it lands on the same card as the activity_start denominator.
     persistTerminalPrompt({
-      waveId: WAVE_ID, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR,
+      waveId: WAVE_ID, targetRepo: TARGET_REPO, targetRepoDir: TARGET_REPO_DIR, stateRepoDir: STATE_REPO_DIR,
       kahunaBranch: KAHUNA_BRANCH, integrationBase: INTEGRATION_BASE,
       disposition, detail, blob, path, trajectoryEntry, engineFingerprint: ENGINE_FINGERPRINT,
     }) + '\n' + flightdeckTee({ phase: 'Promote', label: disposition })
