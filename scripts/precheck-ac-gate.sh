@@ -39,6 +39,10 @@
 # waiver's form, never where it came from: /precheck puts every waiver on the checklist.
 # A line ending in `<!-- ac-gate: pre-merge -->` passes the lint (the false-positive
 # override), and is listed too. Boxes inside fenced code blocks are never graded.
+# A P1 or P2 phrase directly followed by `(record-only` ("recorded on <issue> after the
+# merge (record-only; it does not hold the merge)") is not read; the line is listed as
+# `[record-only]` and every other word on it, the parenthetical's too, is linted as usual
+# (#1556).
 #
 # Platform and repository come from origin's URL, as in precheck-status.sh (never the
 # CLI's own repo resolution). PRECHECK_PLATFORM and PRECHECK_HOST override, for tests.
@@ -116,6 +120,17 @@ POST_MERGE = [
         r"|\b(customers?|stakeholders?|clients?)\s+(signs?\s+off|accepts?|approves?|confirms?)\b"
         r"|\bmonitor(ed|ing)?\s+(for|over)\b", re.I)),
 ]
+
+# #1556: the devspec template writes "the live run is recorded on <issue> after the merge
+# (record-only; it does not hold the merge)". That clause is evidence bookkeeping, not a
+# criterion, so P1 and P2 must not read it. The exemption is as narrow as it can be: only a
+# P1 or P2 trigger phrase DIRECTLY followed by a `(record-only` marker is removed, and
+# nothing else. The parenthetical's own words stay in the text, so a criterion hidden inside
+# it ("(record-only; CI is green on main)") is still linted. Every other id still reads the
+# whole line, and a line that used the exemption is listed as `[record-only]`.
+RECORD_ONLY = re.compile(
+    r"(?:" + POST_MERGE[0][1].pattern + r"|" + POST_MERGE[1][1].pattern + r")\s*\(record-only\b",
+    re.I)
 
 # BJ, 2026-11-16: the lint reads more than checkboxes. A list item or table row under an
 # acceptance-criteria or definition-of-done heading, or under a bold DoD/AC label, is a
@@ -224,6 +239,21 @@ def criteria_items(body):
             yield n, t.group(1).strip()
 
 
+def lint_line(ref, n, text, out):
+    """Lint one criterion. Appends its output lines to `out`; returns 1 for a post-merge
+    criterion, else 0."""
+    stripped, spans = RECORD_ONLY.subn(" (", text)
+    if spans:
+        out.append(f"  [record-only] {ref}:{n} {text}")
+    hit = next((pid for pid, rx in POST_MERGE if rx.search(stripped)), None)
+    if hit and OVERRIDE.search(text):
+        out.append(f"  [override] {ref}:{n} {text}")
+    elif hit:
+        out.append(f"  [post-merge] {ref}:{n} {hit}: {text}")
+        return 1
+    return 0
+
+
 def grade(ref, body, mode, lint):
     """mode: section | all | none (lint only). Returns (worst exit code, output lines)."""
     total = checked = waived = unchecked = post = 0
@@ -248,12 +278,8 @@ def grade(ref, body, mode, lint):
                 out.append(f"  [unchecked] {ref}:{n} {text}")
                 code = max(code, 1)
         if lint and not w:
-            hit = next((pid for pid, rx in POST_MERGE if rx.search(text)), None)
-            if hit and OVERRIDE.search(text):
-                out.append(f"  [override] {ref}:{n} {text}")
-            elif hit:
+            if lint_line(ref, n, text, out):
                 post += 1
-                out.append(f"  [post-merge] {ref}:{n} {hit}: {text}")
                 code = 2
         elif lint and w and not graded:
             # Every waiver reaches the output, graded box or not (a graded one is listed
@@ -265,12 +291,8 @@ def grade(ref, body, mode, lint):
             if waiver(text):
                 out.append(f"  [waived] {ref}:{n} BJ {waiver(text)[0]} {waiver(text)[1]}")
                 continue
-            hit = next((pid for pid, rx in POST_MERGE if rx.search(text)), None)
-            if hit and OVERRIDE.search(text):
-                out.append(f"  [override] {ref}:{n} {text}")
-            elif hit:
+            if lint_line(ref, n, text, out):
                 post += 1
-                out.append(f"  [post-merge] {ref}:{n} {hit}: {text}")
                 code = 2
     if mode == "section" and total == 0:
         out.append(f"  [no-ac] {ref} no AC checkbox under ## Acceptance Criteria")

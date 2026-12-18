@@ -69,6 +69,13 @@ keep it open. The merge closes the item (`feedback_ac_must_be_premerge`).
 - A line that names one of the words but is checkable before the merge ends with the literal
   `<!-- ac-gate: pre-merge -->`. `/precheck` lists every override at the merge call; use it for
   a real false positive only.
+- Evidence bookkeeping that does not gate the merge may be written as `... after the merge
+  (record-only; it does not hold the merge)` (the devspec template form, #1556). The lint skips
+  only the `post-merge`/`after the merge` phrase that the `(record-only` parenthetical directly
+  follows; it still reads every other word of the line, the parenthetical's own words
+  included, and it lists the line as `[record-only]` so the checklist shows it. It is not for a
+  criterion: the part of the line that says what to check must still be checkable before the
+  merge.
 - Only BJ waives, with `WAIVED by BJ <YYYY-MM-DD>: <reason> (<url>)` at the end of the line.
 
 ## Where the rule is enforced and where it is not
