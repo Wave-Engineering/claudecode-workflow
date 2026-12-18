@@ -570,6 +570,20 @@ await check('#1521: setupWorktreesPrompt with no rework issues is byte-identical
   assert.ok(/issue #32:\n\s+git -C \S+ fetch/.test(one) && !/issue #31:\n\s+git -C \S+ fetch/.test(one))
 })
 
+await check('#1554: worktree setup adopts a flight branch the server already has, before it ever cuts fresh', async () => {
+  const p = setupWorktreesPrompt({ waveId: 'W1', targetRepo: 'o/r', targetRepoDir: '/clone', kahunaBranch: 'kahuna/1-W1', group: [31, 32] })
+  assert.ok(p.includes('git -C /clone fetch --prune origin'), 'one pruning fetch first')
+  for (const n of [31, 32]) {
+    const branch = `chore/${n}-W1-flight`
+    const i = p.indexOf(`issue #${n}: branch ${branch}`)
+    const block = p.slice(i, p.indexOf('•', i + 5) > 0 ? p.indexOf('•', i + 5) : p.indexOf('STEP', i)).replace(/\s+/g, ' ')
+    const order = ['reuse it as-is', 'ALREADY exists locally', `ls-remote --exit-code --heads origin refs/heads/${branch}`, `exit 0 → ADOPT it: git -C /clone worktree add /clone/.claude/.worktrees/wave-W1/issue-${n} -b ${branch} origin/${branch}`, 'exit 2 → (fresh) git -C /clone worktree add', `-b ${branch} origin/kahuna/1-W1`, 'any other exit']
+    let at = -1
+    for (const part of order) { const j = block.indexOf(part, at + 1); assert.ok(j > at, `#${n}: "${part}" is there, in order`); at = j }
+    assert.ok(block.includes('never cut fresh') && block.includes('leave it out of the returned map'), 'an unreadable server cuts nothing')
+  }
+})
+
 await check('#1521: a rework that returns the post-merge head (no fix applied) is a no-op, not progress', async () => {
   const M = '3'.repeat(40)
   const scenario = (head) => reworkScenario({ status: 'implemented', head_sha: head }, { merged: [31], needs_rework: [] }) // fresh counter per run

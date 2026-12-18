@@ -173,7 +173,13 @@ try {
     const freshAdd = fresh.find((c) => c.includes('worktree add'))
     assert.ok(freshAdd.includes(' -b '), 'fresh create uses -b')
     assert.ok(freshAdd.includes(`origin/${kahunaBranch}`), 'fresh branch is based on origin/<kahuna>')
-    ok('worktree setup is idempotent: reuse-branch-on-resume (never -b), -b only on fresh create')
+    // #1554: branch absent locally but pushed → ADOPT origin/<flight>, never the kahuna cut
+    const adopt = worktreeSetupCmds({ targetRepoDir, waveId, kahunaBranch, issue: 8, branchExists: false, remoteExists: true })
+    const adoptAdd = adopt.find((c) => c.includes('worktree add'))
+    assert.ok(adoptAdd.includes(' -b ') && adoptAdd.includes(`origin/${issueBranchFor(waveId, 8)}`), 'adopt: -b <flight> from origin/<flight>')
+    assert.ok(!adoptAdd.includes(`origin/${kahunaBranch}`), 'adopt: never based on the kahuna')
+    assert.deepEqual(worktreeSetupCmds({ targetRepoDir, waveId, kahunaBranch, issue: 8, branchExists: true, remoteExists: true }), reuse, 'a local branch wins over the remote one')
+    ok('worktree setup is idempotent: reuse-branch-on-resume (never -b), adopt a pushed branch, -b off the kahuna only on fresh create')
 
     // per-merge cleanup = the 4-point sequence, branch -D included, correct order
     const cm = cleanupMergedCmds({ targetRepoDir, waveId, issue: 45 })

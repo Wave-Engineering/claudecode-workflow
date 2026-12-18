@@ -151,15 +151,19 @@ export const issueBranchFor = (waveId, n, { type, slug } = {}) => {
 // Setup (§4.2 + the §4.3 setup-sweep): for ONE issue, the idempotent create sequence.
 // `branchExists` lets the caller (or test) pick the reuse path vs the create path:
 //   - branch exists (resume): `git worktree add <path> <branch>` — REUSE, never -b.
-//   - branch absent (fresh):  `git worktree add <path> -b <branch> origin/<kahuna>`.
+//   - branch absent locally but PUSHED (`remoteExists`, #1554): `git worktree add <path> -b <branch> origin/<branch>`
+//     — ADOPT the pushed branch; a fresh cut would write another history that the server refuses (non-fast-forward).
+//   - branch absent everywhere (fresh): `git worktree add <path> -b <branch> origin/<kahuna>`.
 // Either way a `prune` precedes so a stale registration from a crash doesn't block the add.
-export function worktreeSetupCmds({ targetRepoDir, waveId, kahunaBranch, issue, branchExists }) {
+export function worktreeSetupCmds({ targetRepoDir, waveId, kahunaBranch, issue, branchExists, remoteExists = false }) {
   const path = wtPathFor(targetRepoDir, waveId, issue)
   const branch = issueBranchFor(waveId, issue)
   const g = `git -C ${q(targetRepoDir)}`
   const add = branchExists
     ? `${g} worktree add ${q(path)} ${q(branch)}` // reuse existing branch on resume (NEVER -b)
-    : `${g} worktree add ${q(path)} -b ${q(branch)} ${q(`origin/${kahunaBranch}`)}`
+    : remoteExists
+      ? `${g} worktree add ${q(path)} -b ${q(branch)} ${q(`origin/${branch}`)}` // adopt the pushed branch (#1554)
+      : `${g} worktree add ${q(path)} -b ${q(branch)} ${q(`origin/${kahunaBranch}`)}`
   return [
     `${g} worktree prune`, // crash recovery: drop stale registrations before (re)attaching
     add,
@@ -294,13 +298,17 @@ export function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahuna
     `  dirs under ${targetRepoDir}/.claude/.worktrees/ whose stem is NOT wave-${safeWaveId(waveId)} (the`,
     `  CURRENT wave's dir is PRESERVED + re-attached, not swept). Run: git -C ${targetRepoDir} worktree prune.`,
     ``,
-    `STEP 1 — per issue, create-or-reuse (idempotent, §4.2). For EACH issue below, in order:`,
+    `STEP 1 — per issue, create-or-reuse-or-adopt (idempotent, §4.2). First, ONCE: git -C ${targetRepoDir} fetch --prune origin`,
+    `  Then for EACH issue below, in order:`,
     ...pairs.map(
       (p) =>
         `  • issue #${p.issue}: branch ${p.branch}, path ${p.path}.\n` +
         `      If ${p.path} is ALREADY a registered worktree → reuse it as-is (no-op).\n` +
-        `      Else if branch ${p.branch} ALREADY exists → git -C ${targetRepoDir} worktree add ${p.path} ${p.branch}  (REUSE the branch — NEVER -b).\n` +
-        `      Else (fresh) → git -C ${targetRepoDir} worktree add ${p.path} -b ${p.branch} origin/${kahunaBranch}.`,
+        `      Else if branch ${p.branch} ALREADY exists locally → git -C ${targetRepoDir} worktree add ${p.path} ${p.branch}  (REUSE the branch — NEVER -b).\n` +
+        `      Else ask the SERVER whether the flight branch is already pushed (#1554): git -C ${targetRepoDir} ls-remote --exit-code --heads origin refs/heads/${p.branch}\n` +
+        `        exit 0 → ADOPT it: git -C ${targetRepoDir} worktree add ${p.path} -b ${p.branch} origin/${p.branch}  (an earlier run pushed work; a fresh cut would write another history and its push would be refused).\n` +
+        `        exit 2 → (fresh) git -C ${targetRepoDir} worktree add ${p.path} -b ${p.branch} origin/${kahunaBranch}.\n` +
+        `        any other exit (the server could not be read) → create nothing for this issue, leave it out of the returned map, and say so in "notes" with the error. Never guess and never cut fresh.`,
     ),
     ``,
     ...(rework.length
