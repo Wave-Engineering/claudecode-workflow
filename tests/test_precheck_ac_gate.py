@@ -489,6 +489,10 @@ def test_record_only_post_install_form_passes(tmp_path):
     # a parenthetical that does not directly follow the phrase
     "It is recorded after the merge and then (record-only) noted",
     "It is recorded after the merge (the fleet) (record-only)",
+    # the parenthetical's own words are linted: a criterion hidden in it still flags
+    "Docs updated after the merge (record-only; CI is green on main)",
+    "Docs updated post-merge (record-only: the fix is deployed and observed live in prod)",
+    "Docs updated after the merge (record-only; and the release is tagged v1.2)",
     # the clause exempts P1/P2 only: another id on the same line still reads it
     "The fix is released and recorded after the merge (record-only)",
     "The live server shows it, recorded after the merge (record-only)",
