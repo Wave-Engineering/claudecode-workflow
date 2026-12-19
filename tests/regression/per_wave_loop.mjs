@@ -607,6 +607,14 @@ await check('#1554: an issue the setup node lists under `blocked` halts the wave
   assert.ok(String(run.result.reason).includes('before dispatching any group'), `a first-group halt says nothing launched: ${run.result.reason}`)
 })
 
+await check('#1560: a flight that returns `blocked` halts the wave by name in that round, not re-dispatched into thrash', async () => {
+  const notes = 'fetched bj-increments#1, not this wave\'s project'
+  const run = await runPerWave({ responder: only({ 'flight:#1': { issue: 1, status: 'blocked', head_sha: '9'.repeat(40), notes } }) })
+  assertHalted(run, `flight-blocked:#1 (${notes})`)
+  assert.equal(run.calls.filter((c) => c.label === 'flight:#1').length, 1, 'the blocked flight ran once, never re-dispatched')
+  assert.ok(run.logs.some((l) => l.startsWith('[#1560] flight #1 returned blocked')), 'logged')
+})
+
 await check('#1554: an issue left out of `worktrees` without a `blocked` entry still gets the canonical path (a forgetful node is not a block)', async () => {
   const run = await runPerWave({ responder: only({ 'worktrees:*': { worktrees: {} } }) })
   assert.equal(run.error, null, String(run.error))

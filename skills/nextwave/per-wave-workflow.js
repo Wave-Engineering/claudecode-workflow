@@ -736,6 +736,8 @@ function primePlanPrompt(merged, pending, lastRework) {
     `  just re-opened by reconcile (surfaced rework — schedule FIRST): ${JSON.stringify(lastRework)}`,
     ``,
     `1. Fetch each pending issue's FILE MANIFEST (sdlc-server spec_get / work_item — files it creates/modifies).`,
+    `   Pass each issue as the QUALIFIED ref ${TARGET_REPO}#<n>, never a bare #<n>: a bare number resolves against`,
+    `   this session's cwd repo, which may hold a different issue with the same number (oaw-factory#70).`,
     `2. Run flight_overlap + flight_partition over those manifests to pick a maximal NON-CONFLICTING parallel`,
     `   group (issues that do not touch the same source files). Do not guess a partition you can compute.`,
     `3. Any issue in "just re-opened" is a surfaced dependency reconcile reset — put it in THIS group so it`,
@@ -810,8 +812,12 @@ function workerPrompt(n, worktree, rework = null) {
     `${INTEGRATION_BASE}${IN_CAMPAIGN ? ` (this wave's integration base)` : ''} and NEVER ${PROTECTED_BRANCH} (the trunk).`,
     ``,
     ...opening,
-    `1. Fetch the spec + acceptance criteria via the REAL sdlc-server tools for #${n}: spec_get,`,
-    `   spec_acceptance_criteria, work_item (the issue body + AC are the executable contract).`,
+    `1. Fetch the spec + acceptance criteria via the REAL sdlc-server tools for ${TARGET_REPO}#${n}: spec_get,`,
+    `   spec_acceptance_criteria, work_item (the issue body + AC are the executable contract). Pass that QUALIFIED`,
+    `   ref (${TARGET_REPO}#${n}) to every tool, never a bare #${n}: a bare number resolves against this session's`,
+    `   cwd repo, which may hold a different issue with the same number (oaw-factory#70). If the issue you fetched`,
+    `   is not in ${TARGET_REPO} (check its URL or project), STOP and return status="blocked" with that mismatch`,
+    `   in notes: never implement or defer another project's issue.`,
     `2. Implement EXACTLY what the issue specifies. Where the story has a canonical acceptance test, run it as an`,
     `   ORACLE (self-authored tests are necessary but not sufficient — §9 verification ladder).`,
     ...(CI_AUTHORITATIVE
@@ -1200,6 +1206,11 @@ while (true) {
   const noops = built.filter(isNoopRework)
   for (const w of built) if (SHA_RE.test(w.head_sha || '')) flightHead[Number(w.issue)] = w.head_sha
   const implemented = built.filter((w) => !noops.includes(w) && (w.status === 'implemented' || w.status === 'already-present'))
+  // #1560: a flight that returned `blocked` (e.g. the wrong-project guard) halts the wave by name after
+  // the rest of the group lands. Left pending, it was re-dispatched until MAX_IDLE tripped an unexplained
+  // `thrash` (oaw-factory#70).
+  const flightBlocked = built.filter((w) => w.status === 'blocked')
+  for (const w of flightBlocked) log(`[#1560] flight #${w.issue} returned blocked: ${String(w.notes || 'no notes').slice(0, 200)}`)
 
   // ── FLIGHT CI (#1356, triage #39) — every flight is graded on its own head BEFORE reconcile ──
   // The node pushes the flight, opens its PR into the kahuna and reports CI; flightCiVerdict grades it
@@ -1307,6 +1318,7 @@ while (true) {
     halt, // the per-issue breaker, set inside the rework loop
     noops.length && `rework-noop:${noops.map((w) => `#${w.issue} (${noopWhy(w)})`).join(', ')}`, // #1213
     ciBlocked.length && `flight-ci-blocked:${ciBlocked.map((b) => `#${b.issue} (${b.reason})`).join(', ')}`, // #1356
+    flightBlocked.length && `flight-blocked:${flightBlocked.map((w) => `#${w.issue} (${String(w.notes || 'no notes').slice(0, 160)})`).join(', ')}`, // #1560
   ].filter(Boolean)
   if (halts.length) halt = halts.join('; also: ')
   if (halt) break // breaker tripped inside the for-loop → leave the while with pending still non-empty
