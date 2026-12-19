@@ -50,6 +50,11 @@ def test_flight_worker_blocks_on_wrong_project(per_wave):
     assert 'return status="blocked"' in body
 
 
+def test_blocked_flight_is_a_named_halt(per_wave):
+    assert "flight-blocked:" in per_wave
+    assert "w.status === 'blocked'" in per_wave
+
+
 def test_planner_fetches_by_qualified_ref(per_wave):
     body = _fn(per_wave, "primePlanPrompt")
     assert "QUALIFIED ref ${TARGET_REPO}#<n>" in body

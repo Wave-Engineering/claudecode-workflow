@@ -2531,7 +2531,7 @@ const params = parseArgs(typeof args !== 'undefined' ? args : undefined) // #1: 
 // #1543: the engine's own fingerprint. bundle.mjs replaces this placeholder with the md5 of the bundle taken with the
 // placeholder still in it. Unbundled, it stays a non-hash and persist:terminal is told to write null: the agent is
 // never asked to find the engine script.
-const ENGINE_FINGERPRINT = '8040cb0e8bba34a87afb1e17b64d9904'
+const ENGINE_FINGERPRINT = '5398133d8585ee645d6c91df30963194'
 const WAVE_ID = params.waveId ?? 'W-?'
 const TARGET_REPO = params.targetRepo ?? 'Wave-Engineering/ccwork-testtarget' // owner/repo for gh -R scoping
 const TARGET_REPO_DIR = params.targetRepoDir ?? '/home/bakerb/sandbox/github/ccwork-testtarget' // clone the worktrees attach to
@@ -3592,6 +3592,11 @@ while (true) {
   const noops = built.filter(isNoopRework)
   for (const w of built) if (SHA_RE.test(w.head_sha || '')) flightHead[Number(w.issue)] = w.head_sha
   const implemented = built.filter((w) => !noops.includes(w) && (w.status === 'implemented' || w.status === 'already-present'))
+  // #1560: a flight that returned `blocked` (e.g. the wrong-project guard) halts the wave by name after
+  // the rest of the group lands. Left pending, it was re-dispatched until MAX_IDLE tripped an unexplained
+  // `thrash` (oaw-factory#70).
+  const flightBlocked = built.filter((w) => w.status === 'blocked')
+  for (const w of flightBlocked) log(`[#1560] flight #${w.issue} returned blocked: ${String(w.notes || 'no notes').slice(0, 200)}`)
 
   // ── FLIGHT CI (#1356, triage #39) — every flight is graded on its own head BEFORE reconcile ──
   // The node pushes the flight, opens its PR into the kahuna and reports CI; flightCiVerdict grades it
@@ -3699,6 +3704,7 @@ while (true) {
     halt, // the per-issue breaker, set inside the rework loop
     noops.length && `rework-noop:${noops.map((w) => `#${w.issue} (${noopWhy(w)})`).join(', ')}`, // #1213
     ciBlocked.length && `flight-ci-blocked:${ciBlocked.map((b) => `#${b.issue} (${b.reason})`).join(', ')}`, // #1356
+    flightBlocked.length && `flight-blocked:${flightBlocked.map((w) => `#${w.issue} (${String(w.notes || 'no notes').slice(0, 160)})`).join(', ')}`, // #1560
   ].filter(Boolean)
   if (halts.length) halt = halts.join('; also: ')
   if (halt) break // breaker tripped inside the for-loop → leave the while with pending still non-empty
