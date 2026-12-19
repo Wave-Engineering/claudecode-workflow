@@ -2531,7 +2531,7 @@ const params = parseArgs(typeof args !== 'undefined' ? args : undefined) // #1: 
 // #1543: the engine's own fingerprint. bundle.mjs replaces this placeholder with the md5 of the bundle taken with the
 // placeholder still in it. Unbundled, it stays a non-hash and persist:terminal is told to write null: the agent is
 // never asked to find the engine script.
-const ENGINE_FINGERPRINT = '4ec715c56204fe42a40899e2771aad65'
+const ENGINE_FINGERPRINT = '8040cb0e8bba34a87afb1e17b64d9904'
 const WAVE_ID = params.waveId ?? 'W-?'
 const TARGET_REPO = params.targetRepo ?? 'Wave-Engineering/ccwork-testtarget' // owner/repo for gh -R scoping
 const TARGET_REPO_DIR = params.targetRepoDir ?? '/home/bakerb/sandbox/github/ccwork-testtarget' // clone the worktrees attach to
@@ -3122,6 +3122,8 @@ function primePlanPrompt(merged, pending, lastRework) {
     `  just re-opened by reconcile (surfaced rework — schedule FIRST): ${JSON.stringify(lastRework)}`,
     ``,
     `1. Fetch each pending issue's FILE MANIFEST (sdlc-server spec_get / work_item — files it creates/modifies).`,
+    `   Pass each issue as the QUALIFIED ref ${TARGET_REPO}#<n>, never a bare #<n>: a bare number resolves against`,
+    `   this session's cwd repo, which may hold a different issue with the same number (oaw-factory#70).`,
     `2. Run flight_overlap + flight_partition over those manifests to pick a maximal NON-CONFLICTING parallel`,
     `   group (issues that do not touch the same source files). Do not guess a partition you can compute.`,
     `3. Any issue in "just re-opened" is a surfaced dependency reconcile reset — put it in THIS group so it`,
@@ -3196,8 +3198,12 @@ function workerPrompt(n, worktree, rework = null) {
     `${INTEGRATION_BASE}${IN_CAMPAIGN ? ` (this wave's integration base)` : ''} and NEVER ${PROTECTED_BRANCH} (the trunk).`,
     ``,
     ...opening,
-    `1. Fetch the spec + acceptance criteria via the REAL sdlc-server tools for #${n}: spec_get,`,
-    `   spec_acceptance_criteria, work_item (the issue body + AC are the executable contract).`,
+    `1. Fetch the spec + acceptance criteria via the REAL sdlc-server tools for ${TARGET_REPO}#${n}: spec_get,`,
+    `   spec_acceptance_criteria, work_item (the issue body + AC are the executable contract). Pass that QUALIFIED`,
+    `   ref (${TARGET_REPO}#${n}) to every tool, never a bare #${n}: a bare number resolves against this session's`,
+    `   cwd repo, which may hold a different issue with the same number (oaw-factory#70). If the issue you fetched`,
+    `   is not in ${TARGET_REPO} (check its URL or project), STOP and return status="blocked" with that mismatch`,
+    `   in notes: never implement or defer another project's issue.`,
     `2. Implement EXACTLY what the issue specifies. Where the story has a canonical acceptance test, run it as an`,
     `   ORACLE (self-authored tests are necessary but not sufficient — §9 verification ladder).`,
     ...(CI_AUTHORITATIVE
