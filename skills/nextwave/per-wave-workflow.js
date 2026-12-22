@@ -85,6 +85,7 @@ import {
   FLIGHT_CI_EVIDENCE,
   flightCiPrompt,
   flightCiVerdict,
+  isCiRedReason,
   pinnedMergeVerdict,
   reconciledMerges,
   promotePrompt,
@@ -671,9 +672,21 @@ async function setupWorktrees(group) {
     const head = res?.heads?.[String(n)] ?? res?.heads?.[n]
     const own = res?.own?.[String(n)] ?? res?.own?.[n]
     const ownCommits = Number.isInteger(own) && own > 0
-    if (typeof head === 'string' && SHA_RE.test(head) && !ownCommits) reworkBaseHead[Number(n)] = head
+    // #1562: a CI red can come from the BASE moving (the kahuna gained a fix after this flight was cut). Then the
+    // kahuna merge IS the fix: the head moved off the rejected head, the worker rightly has nothing of its own to
+    // add, and the flight CI node pushes the merge head so CI re-runs on the new base. Treating that head as a
+    // no-op base would halt a rework whose fix has landed, every relaunch alike. A reconcile or review rejection
+    // is different (the base moving does not answer a finding), so the #1521 base stays for those, and for a CI
+    // red the merge did not move. If the red is still there, flight CI grades it and the rework counter bounds it.
+    const ctx = reworkCtx[Number(n)]
+    const mergeMoved = typeof head === 'string' && SHA_RE.test(head) && SHA_RE.test(ctx?.head || '') && !sameHead(head, ctx.head)
+    const mergeIsFix = !ownCommits && mergeMoved && isCiRedReason(ctx?.reason)
+    if (mergeIsFix) reworkMergeFix[Number(n)] = true
+    else delete reworkMergeFix[Number(n)]
+    if (typeof head === 'string' && SHA_RE.test(head) && !ownCommits && !mergeIsFix) reworkBaseHead[Number(n)] = head
     else delete reworkBaseHead[Number(n)]
     if (ownCommits) log(`[#1546] rework #${n}: its branch already carries ${own} commit(s) of its own (a resumed run); the post-merge head is not a no-op base`)
+    if (mergeIsFix) log(`[#1562] rework #${n}: CI red, and the kahuna merge moved the branch to ${head.slice(0, 8)}; that head is the fix to grade, not a no-op base`)
   }
   // #1554: an issue the node could not set up (the server could not be read) is reported under `blocked`, never
   // inferred from a missing path: the canonical fallback below is for a node that answered nothing or forgot a path.
@@ -787,6 +800,16 @@ function workerPrompt(n, worktree, rework = null) {
               `not apply the fix, return status="rework_not_applied" and say why in not_applied_reason. Returning the`,
               `rejected head unchanged halts the wave.`,
             ]),
+        ...(rework.mergeFix === true
+          ? [
+              `#1562: the kahuna merge ALREADY moved your branch past the rejected head, and the red above may have come from the base`,
+              `moving (the kahuna gained a fix after your flight was cut). Check whether it did: if the failed jobs' cause is fixed by what`,
+              `the kahuna merge brought in, you need no commit of your own. Then return status="implemented" with your branch's HEAD (the`,
+              `merge head): the flight CI node pushes it and CI re-runs on the new base, and a head that is still red comes back as a`,
+              `rework. If a fix of yours is still needed, apply it as above. Returning the merge head is not returning the rejected head`,
+              `unchanged: the head moved because the base did.`,
+            ]
+          : []),
         ...(Array.isArray(rework.conflicts) && rework.conflicts.length
           ? [
               `The kahuna ${KAHUNA_BRANCH} has moved on since your branch was cut (an earlier pass was squash-merged into it), and`,
@@ -1078,6 +1101,7 @@ let lastRework = []
 // dispatched with it, and it is persisted, because lastRework (the planner's view) lives only in memory.
 const reworkConflicts = {} // #1521: issue → files its kahuna merge conflicted in (set by setupWorktrees, read by workerPrompt)
 const reworkBaseHead = {} // #1521: issue → the rework branch's head AFTER the kahuna merge (a worker that changes nothing returns it)
+const reworkMergeFix = {} // #1562: issue → true when a CI-red rework's kahuna merge moved the head (the merge may itself be the fix)
 const reworkCtx = Object.fromEntries(Object.entries(seed.reworkContext || {}).map(([k, v]) => [Number(k), v]))
 const flightMerges = Object.fromEntries(Object.entries(seed.flightMerges || {}).filter(([, v]) => typeof v === 'string' && v)) // #1544: {issue: how pr_merge landed it}; persisted so a resume and the promotion body can say which method
 // #1539: apply the `reopen` launch arg to the rehydrated state, before the loop plans anything. An issue in
@@ -1186,7 +1210,7 @@ while (true) {
 
   // ── RUN group issues in PARALLEL (isolated workers; intra-flight fixes inside) ──
   const built = (await parallel(group.map((n) => () =>
-    agent(workerPrompt(n, wtMap[n], reworkCtx[n] ? { ...reworkCtx[n], conflicts: reworkConflicts[Number(n)] ?? [] } : null), {
+    agent(workerPrompt(n, wtMap[n], reworkCtx[n] ? { ...reworkCtx[n], conflicts: reworkConflicts[Number(n)] ?? [], mergeFix: reworkMergeFix[Number(n)] === true } : null), {
       label: `flight:#${n}`,
       phase: 'Flight loop',
       schema: WORK,

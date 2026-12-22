@@ -12,6 +12,7 @@
 import assert from 'node:assert/strict'
 import { runPerWave, HARNESS_DEFAULT, DEFAULT_ARGS } from './per_wave_harness.mjs'
 import { setupWorktreesPrompt } from '../../skills/nextwave/resume.js'
+import { flightCiVerdict, isCiRedReason } from '../../skills/nextwave/gate.js'
 
 let failures = 0
 async function check(name, fn) {
@@ -655,6 +656,65 @@ await check('#1546: a resumed rework with its own commits already on the branch 
   // the rejected head is still a no-op, with or without its own commits reported
   const rejected = await runPerWave({ args: RETRY_ARGS, responder: withWorktreeAnswer(reworkScenario({ status: 'implemented', head_sha: H1 }), { worktrees: {}, heads: { 31: M }, own: { 31: 1 } }) })
   assertHalted(rejected, 'rework-noop:#31 (head 1111111 unchanged)')
+})
+
+// ── #1562: a CI-red rework whose red came from the BASE moving is fixed by the kahuna merge alone ────
+// Flight CI grades #31's first head red; the setup node merges the kahuna into the branch (the head moves to M);
+// the worker has nothing of its own to add and returns M. That is the fix, so it goes to flight CI and reconcile.
+// A reconcile or review rejection (reworkScenario) keeps the #1521 guard: the base moving answers no finding.
+const redJob = { name: 'validate', conclusion: 'failure', started_at: '2026-12-17T20:00:00Z', finished_at: '2026-12-17T20:03:00Z' }
+function ciRedScenario(second) {
+  let flights = 0
+  let cis = 0
+  return (label) => {
+    if (label === 'flight:#31') return ++flights === 1 ? { issue: 31, status: 'implemented', head_sha: H1 } : { issue: 31, ...second }
+    if (label === 'flight-ci:#31' && ++cis === 1) {
+      return { issue: 31, pr_number: 131, head_sha: H1, head_sha_final: H1, wait: { ok: true, final_status: 'failure', run_id: 7, url: 'https://ci/r/7' }, failed_jobs: [redJob] }
+    }
+    return HARNESS_DEFAULT
+  }
+}
+const M1562 = '4'.repeat(40)
+
+await check('#1562: the reason flightCiVerdict emits for a red flight is a CI-red reason; other reasons are not', async () => {
+  const ev = { issue: 31, pr_number: 131, head_sha: H1, head_sha_final: H1, wait: { ok: true, final_status: 'failure', run_id: 7 }, failed_jobs: [redJob] }
+  const v = flightCiVerdict(ev, 31, H1, 'implemented', false)
+  assert.equal(v.outcome, 'needs_rework')
+  assert.ok(isCiRedReason(v.reason), v.reason)
+  for (const other of [REASON, '', null, undefined, 42, 'LATE FINDING (re-opened after it merged into the kahuna): x', 'the CI red on head abc']) assert.equal(isCiRedReason(other), false, String(other))
+})
+
+await check('#1562: a CI-red rework whose kahuna merge moved the head, returned as implemented, goes to flight CI instead of halting', async () => {
+  const run = await runPerWave({ args: RETRY_ARGS, responder: withWorktreeAnswer(ciRedScenario({ status: 'implemented', head_sha: M1562 }), { worktrees: {}, heads: { 31: M1562 } }) })
+  assert.ok(!String(run.result.haltReason || '').startsWith('rework-noop'), `merge head is the fix: ${run.result.haltReason}`)
+  assert.equal(run.calls.filter((c) => c.label === 'flight-ci:#31').length, 2, 'the merge head was graded by flight CI')
+  assert.deepEqual(run.result.reworkCount, { 31: 1 }, 'it still counts as one rework, so maxRework bounds a red that stays red')
+  assert.ok(run.logs.some((l) => l.startsWith('[#1562] rework #31: CI red, and the kahuna merge moved the branch to 44444444')), 'logged')
+  const [, rework] = flightPrompts(run.calls, 31)
+  assert.ok(rework.includes('#1562: the kahuna merge ALREADY moved your branch') && rework.includes('return status="implemented" with your branch\'s HEAD'), 'the worker is told the merge may be the fix')
+  assert.ok(rework.includes('CI red on head 11111111'), 'and the CI reason is still in the prompt')
+})
+
+await check('#1562: the guard stays for a CI red the kahuna merge did NOT move, for a decline, and for a reconcile rejection', async () => {
+  // merge did not move the head: the worker returning the rejected head is a no-op as before
+  const unmoved = await runPerWave({ args: RETRY_ARGS, responder: withWorktreeAnswer(ciRedScenario({ status: 'implemented', head_sha: H1 }), { worktrees: {}, heads: { 31: H1 } }) })
+  assertHalted(unmoved, 'rework-noop:#31 (head 1111111 unchanged)')
+  // an explicit decline or an already-present is still a no-op, even with the head moved
+  for (const second of [{ status: 'already-present', head_sha: M1562 }, { status: 'rework_not_applied', head_sha: M1562, not_applied_reason: 'cannot reproduce' }]) {
+    const declined = await runPerWave({ args: RETRY_ARGS, responder: withWorktreeAnswer(ciRedScenario(second), { worktrees: {}, heads: { 31: M1562 } }) })
+    assertHalted(declined, 'rework-noop:#31')
+  }
+  // a reconcile rejection: the base moving answers no finding, so the post-merge head with no fix on top is a no-op
+  const rejected = await runPerWave({ args: RETRY_ARGS, responder: withWorktreeAnswer(reworkScenario({ status: 'implemented', head_sha: M1562 }, { merged: [31], needs_rework: [] }), { worktrees: {}, heads: { 31: M1562 } }) })
+  assertHalted(rejected, 'rework-noop:#31')
+  assert.ok(rejected.result.haltReason.includes('after the kahuna merge'), rejected.result.haltReason)
+  assert.ok(!flightPrompts(rejected.calls, 31)[1].includes('#1562'), 'a rejection rework gets no merge-fix text')
+})
+
+await check('#1562: a CI-red rework with its own commits on the branch keeps the #1546 path (no merge-fix text)', async () => {
+  const run = await runPerWave({ args: RETRY_ARGS, responder: withWorktreeAnswer(ciRedScenario({ status: 'implemented', head_sha: M1562 }), { worktrees: {}, heads: { 31: M1562 }, own: { 31: 1 } }) })
+  assert.ok(!String(run.result.haltReason || '').startsWith('rework-noop'), String(run.result.haltReason))
+  assert.ok(!flightPrompts(run.calls, 31)[1].includes('#1562'), 'own commits: the worker is not told the merge may be the fix')
 })
 
 await check('#1546: the same holds for a `reopen` rework (no rejected head to compare with)', async () => {
