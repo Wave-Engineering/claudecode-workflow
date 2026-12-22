@@ -2573,7 +2573,7 @@ const params = parseArgs(typeof args !== 'undefined' ? args : undefined) // #1: 
 // #1543: the engine's own fingerprint. bundle.mjs replaces this placeholder with the md5 of the bundle taken with the
 // placeholder still in it. Unbundled, it stays a non-hash and persist:terminal is told to write null: the agent is
 // never asked to find the engine script.
-const ENGINE_FINGERPRINT = 'fc340abf8bdf1cbb407fdd775c92d6a3'
+const ENGINE_FINGERPRINT = '02cd400ada1a31b85c591d2742df8c1c'
 const WAVE_ID = params.waveId ?? 'W-?'
 const TARGET_REPO = params.targetRepo ?? 'Wave-Engineering/ccwork-testtarget' // owner/repo for gh -R scoping
 const TARGET_REPO_DIR = params.targetRepoDir ?? '/home/bakerb/sandbox/github/ccwork-testtarget' // clone the worktrees attach to
@@ -3464,6 +3464,14 @@ const kahunaBootstrap = await agent(
     `   ready:false with the error.`,
     `     git -C ${TARGET_REPO_DIR} branch ${KAHUNA_BRANCH} origin/${INTEGRATION_BASE}`,
     `     git -C ${TARGET_REPO_DIR} push -u origin ${KAHUNA_BRANCH}`,
+    `   Run these as TWO separate Bash calls, and run the push EXACTLY as printed (#1565): ONE plain command, by`,
+    `   itself. The pre-push gate exempts a ${KAHUNA_BRANCH} push only in that shape; put the cut, a "cd", "&&", ";",`,
+    `   "||", a pipe, a variable, "$?" or an "echo" around it and the gate reads a compound command, refuses it`,
+    `   and aborts the wave. Do not read the push's result with "echo $?" either: the push's own output and exit`,
+    `   status are the result, and step 4's ls-remote (its own call, never chained to the push) is the proof.`,
+    `   If the push is REJECTED, return ready:false with the rejection text in notes and nothing else. NEVER`,
+    `   suggest a change to the toolchain, the hooks, the push policy or any config as the way out: the only`,
+    `   remedy you may name is running that one plain push again.`,
     `   The base is ${INTEGRATION_BASE} — NEVER the protected branch (${PROTECTED_BRANCH}) when those`,
     `   differ. Inside a campaign, basing on trunk would give this wave a baseline missing every`,
     `   previously-integrated wave's work (#1052).`,
