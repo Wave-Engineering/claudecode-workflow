@@ -605,14 +605,15 @@ function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch,
     `    mkdir -p ${targetRepoDir}/.claude/.worktrees`,
     `    owner=$(head -n 1 ${liveWaveLockPath(targetRepoDir)} 2>/dev/null)`,
     `    find ${liveWaveLockPath(targetRepoDir)} -mmin -${LIVE_WAVE_TTL_MIN} 2>/dev/null   # prints the path only if the lock is fresher than ${LIVE_WAVE_TTL_MIN} minutes`,
-    `  • The lock exists, $owner is not empty and is NOT "${waveId}", AND that find printed the path → ANOTHER WAVE IS LIVE in this clone.`,
+    `  • The lock exists, $owner is NOT "${waveId}" (an EMPTY $owner counts: another wave may be writing the lock this very moment), AND that find`,
+    `    printed the path → ANOTHER WAVE IS LIVE in this clone.`,
     `    Do NOT sweep, prune, fetch, create or remove anything, and do NOT touch the lock. Return "worktrees" as {} and list EVERY issue of this`,
     `    group [${group.join(', ')}] under "blocked" as {issue, reason}, the reason beginning exactly "live-wave: " and then naming $owner,`,
     `    the lock path, and its age in minutes (from stat -c %Y), and saying that two waves cannot share a clone: wait for that wave to`,
     `    return, or, if it is dead, remove the lock file and launch again.`,
     `  • Otherwise (no lock, the lock is this wave's own, or the find printed nothing, so its holder died without releasing it) → TAKE the lock,`,
     `    atomically, because another wave may be starting in this clone at this very moment. If the lock exists and $owner is not "${waveId}", it is`,
-    `    a dead holder's: rm -f it first. Then run this ONE command and read its last line:`,
+    `    a dead holder's (the find printed nothing, so it is stale): rm -f it first. Then run this ONE command and read its last line:`,
     `    ( set -C; printf '%s\\n' "${waveId}" > ${liveWaveLockPath(targetRepoDir)} ) 2>/dev/null; [ "$(head -n 1 ${liveWaveLockPath(targetRepoDir)} 2>/dev/null)" = "${waveId}" ] && touch ${liveWaveLockPath(targetRepoDir)} && echo held || echo LOST`,
     `    set -C (noclobber) makes the write fail when the file already exists, so of two waves racing for a free clone exactly one creates it, and`,
     `    the touch refreshes the heartbeat of a lock that is already this wave's own. "held" → go on to STEP 0. "LOST" → another wave took the`,
@@ -2572,7 +2573,7 @@ const params = parseArgs(typeof args !== 'undefined' ? args : undefined) // #1: 
 // #1543: the engine's own fingerprint. bundle.mjs replaces this placeholder with the md5 of the bundle taken with the
 // placeholder still in it. Unbundled, it stays a non-hash and persist:terminal is told to write null: the agent is
 // never asked to find the engine script.
-const ENGINE_FINGERPRINT = 'f5f5afd033ddb4ee9d049ac1e2207df0'
+const ENGINE_FINGERPRINT = 'fc340abf8bdf1cbb407fdd775c92d6a3'
 const WAVE_ID = params.waveId ?? 'W-?'
 const TARGET_REPO = params.targetRepo ?? 'Wave-Engineering/ccwork-testtarget' // owner/repo for gh -R scoping
 const TARGET_REPO_DIR = params.targetRepoDir ?? '/home/bakerb/sandbox/github/ccwork-testtarget' // clone the worktrees attach to
