@@ -36,7 +36,7 @@ import { blobPath, statusDir, liveWaveLockPath, LIVE_WAVE_TTL_MIN } from './wave
 
 // The empty/initial state for a cold start (no prior blob): every issue pending, nothing merged.
 export function coldStart(allIssues) {
-  return { merged: [], pending: [...(allIssues ?? [])].map(Number), reworkCount: {}, reworkContext: {}, flightMerges: {}, idleRounds: 0, groupsRun: 0 }
+  return { merged: [], pending: [...(allIssues ?? [])].map(Number), reworkCount: {}, reworkContext: {}, flightMerges: {}, idleRounds: 0, groupsRun: 0, droppedPending: [] }
 }
 
 // Coerce one durable blob (as read from .claude/status/wave-<id>.json) into the REHYDRATE
@@ -48,6 +48,10 @@ export function coldStart(allIssues) {
 //
 // `allIssues` is the wave's full issue list: it backfills `pending` so an issue that is
 // neither merged nor recorded-pending in a stale blob is still scheduled (never silently dropped).
+// It is also the AUTHORITY on which issues the wave runs (#1567): the blob never adds to it. A blob
+// `pending` entry that is not in `allIssues` (the issues were renumbered between launches, or the wave
+// was narrowed) is not scheduled, its rework state is dropped with it, and its number comes back in
+// `droppedPending` so the loop can say so. A MERGED issue outside `allIssues` stays merged.
 export function parseRehydrate(blob, allIssues) {
   const all = [...(allIssues ?? [])].map(Number).filter(Number.isFinite)
   if (!blob || typeof blob !== 'object') return coldStart(all)
@@ -58,9 +62,13 @@ export function parseRehydrate(blob, allIssues) {
 
   // pending = (blob.pending ∪ any allIssues not yet merged), minus anything already merged.
   // The union with allIssues is the safety net: a blob that forgot an issue still schedules it.
+  // #1567: only entries inside the launch's issue list count; the rest are reported, not run.
+  const allSet = new Set(all)
   const pendingBlob = intList(blob.pending)
+  const droppedPending = uniqSorted(pendingBlob.filter((n) => !allSet.has(n) && !mergedSet.has(n)))
   const backfill = all.filter((n) => !mergedSet.has(n))
-  const pending = uniqSorted([...pendingBlob, ...backfill].filter((n) => !mergedSet.has(n)))
+  const pending = uniqSorted([...pendingBlob.filter((n) => allSet.has(n)), ...backfill].filter((n) => !mergedSet.has(n)))
+  const droppedSet = new Set(droppedPending)
 
   // reworkCount: keep string-keyed (JSON-native); values coerced to finite non-negative ints.
   // The loop Number-casts the keys — we return them faithfully (no cast here) so the round-trip
@@ -69,7 +77,7 @@ export function parseRehydrate(blob, allIssues) {
   for (const [k, v] of Object.entries(blob.reworkCount ?? {})) {
     const nk = Number(k)
     const nv = Number(v)
-    if (Number.isFinite(nk) && Number.isFinite(nv)) reworkCount[String(nk)] = Math.max(0, Math.trunc(nv))
+    if (Number.isFinite(nk) && Number.isFinite(nv) && !droppedSet.has(nk)) reworkCount[String(nk)] = Math.max(0, Math.trunc(nv))
   }
 
   // reworkContext (#1213): string-keyed like reworkCount. An entry needs a string reason; a head
@@ -78,7 +86,7 @@ export function parseRehydrate(blob, allIssues) {
   const ctxIn = blob.reworkContext && typeof blob.reworkContext === 'object' ? blob.reworkContext : {}
   for (const [k, v] of Object.entries(ctxIn)) {
     const nk = Number(k)
-    if (!Number.isFinite(nk) || mergedSet.has(nk) || !v || typeof v.reason !== 'string') continue
+    if (!Number.isFinite(nk) || mergedSet.has(nk) || droppedSet.has(nk) || !v || typeof v.reason !== 'string') continue
     reworkContext[String(nk)] = { reason: v.reason, head: typeof v.head === 'string' && SHA_RE.test(v.head) ? v.head : null }
   }
 
@@ -93,7 +101,7 @@ export function parseRehydrate(blob, allIssues) {
   const idleRounds = clampNonNeg(blob.idleRounds)
   const groupsRun = clampNonNeg(blob.groupsRun)
 
-  return { merged, pending, reworkCount, reworkContext, flightMerges, idleRounds, groupsRun }
+  return { merged, pending, reworkCount, reworkContext, flightMerges, idleRounds, groupsRun, droppedPending }
 }
 
 // A git object name, abbreviated or full. The loop uses the same test before comparing heads.

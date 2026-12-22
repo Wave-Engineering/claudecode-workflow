@@ -155,6 +155,39 @@ try {
     ok('a missing/empty/corrupt/partial blob degrades to a safe state — a killed run resumes, never dies on restart')
   } catch (e) { bad('robust cold start', e) }
 
+  // ── 3b. #1567: the launch's issue list is authoritative; a stale checkpoint `pending` is dropped and reported ──
+  try {
+    // the reported case: issues renumbered between launches (checkpoint says #1, this launch says #2)
+    const renumbered = parseRehydrate({ merged: [], pending: [1] }, [2])
+    assert.deepEqual(renumbered.pending, [2], 'the old number is not scheduled; the launch\'s is')
+    assert.deepEqual(renumbered.droppedPending, [1], 'and it is reported')
+    // its rework state goes with it; a kept issue's stays
+    const orphan = parseRehydrate({
+      merged: [],
+      pending: [1, 2],
+      reworkCount: { 1: 2, 2: 1 },
+      reworkContext: { 1: { reason: 'r1', head: null }, 2: { reason: 'r2', head: null } },
+    }, [2])
+    assert.deepEqual(orphan.reworkCount, { 2: 1 }, 'the dropped issue\'s rework count is gone, the kept one stays')
+    assert.deepEqual(orphan.reworkContext, { 2: { reason: 'r2', head: null } }, 'and its rework context')
+    assert.deepEqual(orphan.droppedPending, [1])
+    // the normal case is unchanged: every pending entry is inside the launch's issues
+    const normal = parseRehydrate({ merged: [3], pending: [8, 100] }, ALL_ISSUES)
+    assert.deepEqual(normal.droppedPending, [], 'nothing dropped when the checkpoint agrees with the launch')
+    assert.deepEqual(normal.pending, [8, 12, 45, 100], 'and pending is exactly what it was: the checkpoint plus the backfill')
+    // a LANDED issue outside the launch's issues stays landed and is not reported as dropped
+    const landed = parseRehydrate({ merged: [999], pending: [8] }, ALL_ISSUES)
+    assert.ok(landed.merged.includes(999) && !landed.droppedPending.includes(999), 'a merged issue outside the list stays merged, never "dropped"')
+    // an entry both merged and pending is the overlap case: merged wins, nothing reported
+    assert.deepEqual(parseRehydrate({ merged: [999], pending: [999] }, ALL_ISSUES).droppedPending, [], 'merged beats pending: not reported')
+    // duplicates and junk in the checkpoint do not duplicate or crash the report
+    assert.deepEqual(parseRehydrate({ pending: [7, 1, 1, 'x'] }, [2]).droppedPending, [1, 7], 'sorted, unique, numbers only')
+    // a cold start (no blob) has nothing to drop, and the field is always there
+    assert.deepEqual(coldStart(ALL_ISSUES).droppedPending, [])
+    assert.deepEqual(parseRehydrate(null, ALL_ISSUES).droppedPending, [])
+    ok('a checkpoint pending issue outside the launch\'s issues is dropped with its rework state and reported (#1567)')
+  } catch (e) { bad('stale pending dropped', e) }
+
   // ── 4. idempotent worktree-setup + 3-point cleanup git commands are correctly shaped ────
   try {
     const targetRepoDir = '/home/x/ccwork-testtarget'

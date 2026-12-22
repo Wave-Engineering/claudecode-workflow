@@ -1172,6 +1172,16 @@ const allConcerns = []
 const allDeferrals = []
 const reconcileAppliedFixes = [] // #1213: code reconcile changed on one flight's behalf
 
+// #1567: the launch's issue list decides what the wave runs. A checkpoint `pending` entry outside it (the issues
+// were renumbered between launches, or the wave was narrowed) was not scheduled; say so once, where the run's report
+// carries it, so the operator sees a renumber instead of a refusal with no cause. Nothing halts: the list is a
+// deliberate input. The first persist overwrites the checkpoint from the loop's state, so the entry leaves the file.
+if ((seed.droppedPending || []).length) {
+  const dropped = seed.droppedPending.map((n) => `#${n}`).join(', ')
+  log(`[#1567] the checkpoint ${blobPath(STATE_REPO_DIR, WAVE_ID)} lists ${dropped} as pending, but this launch's issues are [${ALL_ISSUES.join(', ')}]: not scheduled, dropped from the checkpoint. If the issues were renumbered or removed on purpose that is expected; if not, relaunch with the full issue list.`)
+  for (const n of seed.droppedPending) allConcerns.push({ issue: n, concern: `#${n} was pending in the checkpoint but is not in this launch's issues [${ALL_ISSUES.join(', ')}]: not run, dropped from the checkpoint (renumbered or removed?)` })
+}
+
 // #1539: make the re-open DURABLE now. Until the first iteration persists, it lives only in this run's memory, and a
 // relaunch WITHOUT the arg would read the blob (merged, nothing pending) and promote without the fix.
 if (reopenApplied.length) await persistIteration({ merged, pending, reworkCount, reworkContext: reworkCtx, idleRounds, groupsRun: groupsRunBase + groupsRun.length, newlyMerged: [] })

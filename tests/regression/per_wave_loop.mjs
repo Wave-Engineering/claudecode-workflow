@@ -636,6 +636,30 @@ await check('#1558: the setup prompt runs the live-wave guard first, with the lo
   assert.ok(terminal.indexOf('STEP 0 — release') < terminal.indexOf('STEP 1 — wave-completion record'), 'and it does so first, so a later failure cannot strand the lock')
 })
 
+// ── #1567: the launch's issue list decides what runs ─────────────────────────────────────────────────
+await check('#1567: a checkpoint pending issue outside the launch\'s issues is not run, is logged once, and is a concern; nothing halts', async () => {
+  // issues were renumbered between launches: the checkpoint says #7 (and #31), the launch says [31, 33]
+  const run = await runPerWave({ args: RETRY_ARGS, responder: only({ rehydrate: { merged: [], pending: [7, 31], reworkCount: { 7: 1 }, idleRounds: 0, groupsRun: 0 } }) })
+  assert.equal(run.error, null, String(run.error))
+  assert.equal(run.result.integrated, true, 'the wave runs to the end, it does not halt')
+  assert.ok(!run.calls.some((c) => c.label === 'flight:#7'), 'the stale number was never dispatched')
+  assert.ok(run.calls.some((c) => c.label === 'flight:#31') && run.calls.some((c) => c.label === 'flight:#33'), 'the launch\'s issues ran')
+  const lines = run.logs.filter((l) => l.startsWith('[#1567]'))
+  assert.equal(lines.length, 1, `one log line: ${lines.join(' | ')}`)
+  assert.ok(lines[0].includes('#7') && lines[0].includes('[31, 33]') && lines[0].includes('wave-P1W2.json'), `it names the issue, the launch's list and the checkpoint: ${lines[0]}`)
+  const concerns = run.result.concerns.filter((c) => String(c.concern).includes('not in this launch\'s issues'))
+  assert.equal(concerns.length, 1, JSON.stringify(run.result.concerns))
+  assert.equal(concerns[0].issue, 7)
+  assert.equal(run.result.reworkCount[7], undefined, 'its rework count did not carry into the wave')
+})
+
+await check('#1567: a checkpoint that agrees with the launch logs nothing and records no concern', async () => {
+  const run = await runPerWave({ args: RETRY_ARGS })
+  assert.equal(run.error, null, String(run.error))
+  assert.ok(!run.logs.some((l) => l.startsWith('[#1567]')), 'no #1567 line')
+  assert.ok(!run.result.concerns.some((c) => String(c.concern).includes('not in this launch\'s issues')), 'no concern')
+})
+
 await check('#1560: a flight that returns `blocked` halts the wave by name in that round, not re-dispatched into thrash', async () => {
   const notes = 'fetched bj-increments#1, not this wave\'s project'
   const run = await runPerWave({ responder: only({ 'flight:#1': { issue: 1, status: 'blocked', head_sha: '9'.repeat(40), notes } }) })

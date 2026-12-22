@@ -338,7 +338,7 @@ function persistTerminalPrompt({ waveId, targetRepo, targetRepoDir, stateRepoDir
 
 // The empty/initial state for a cold start (no prior blob): every issue pending, nothing merged.
 function coldStart(allIssues) {
-  return { merged: [], pending: [...(allIssues ?? [])].map(Number), reworkCount: {}, reworkContext: {}, flightMerges: {}, idleRounds: 0, groupsRun: 0 }
+  return { merged: [], pending: [...(allIssues ?? [])].map(Number), reworkCount: {}, reworkContext: {}, flightMerges: {}, idleRounds: 0, groupsRun: 0, droppedPending: [] }
 }
 
 // Coerce one durable blob (as read from .claude/status/wave-<id>.json) into the REHYDRATE
@@ -350,6 +350,10 @@ function coldStart(allIssues) {
 //
 // `allIssues` is the wave's full issue list: it backfills `pending` so an issue that is
 // neither merged nor recorded-pending in a stale blob is still scheduled (never silently dropped).
+// It is also the AUTHORITY on which issues the wave runs (#1567): the blob never adds to it. A blob
+// `pending` entry that is not in `allIssues` (the issues were renumbered between launches, or the wave
+// was narrowed) is not scheduled, its rework state is dropped with it, and its number comes back in
+// `droppedPending` so the loop can say so. A MERGED issue outside `allIssues` stays merged.
 function parseRehydrate(blob, allIssues) {
   const all = [...(allIssues ?? [])].map(Number).filter(Number.isFinite)
   if (!blob || typeof blob !== 'object') return coldStart(all)
@@ -360,9 +364,13 @@ function parseRehydrate(blob, allIssues) {
 
   // pending = (blob.pending ∪ any allIssues not yet merged), minus anything already merged.
   // The union with allIssues is the safety net: a blob that forgot an issue still schedules it.
+  // #1567: only entries inside the launch's issue list count; the rest are reported, not run.
+  const allSet = new Set(all)
   const pendingBlob = intList(blob.pending)
+  const droppedPending = uniqSorted(pendingBlob.filter((n) => !allSet.has(n) && !mergedSet.has(n)))
   const backfill = all.filter((n) => !mergedSet.has(n))
-  const pending = uniqSorted([...pendingBlob, ...backfill].filter((n) => !mergedSet.has(n)))
+  const pending = uniqSorted([...pendingBlob.filter((n) => allSet.has(n)), ...backfill].filter((n) => !mergedSet.has(n)))
+  const droppedSet = new Set(droppedPending)
 
   // reworkCount: keep string-keyed (JSON-native); values coerced to finite non-negative ints.
   // The loop Number-casts the keys — we return them faithfully (no cast here) so the round-trip
@@ -371,7 +379,7 @@ function parseRehydrate(blob, allIssues) {
   for (const [k, v] of Object.entries(blob.reworkCount ?? {})) {
     const nk = Number(k)
     const nv = Number(v)
-    if (Number.isFinite(nk) && Number.isFinite(nv)) reworkCount[String(nk)] = Math.max(0, Math.trunc(nv))
+    if (Number.isFinite(nk) && Number.isFinite(nv) && !droppedSet.has(nk)) reworkCount[String(nk)] = Math.max(0, Math.trunc(nv))
   }
 
   // reworkContext (#1213): string-keyed like reworkCount. An entry needs a string reason; a head
@@ -380,7 +388,7 @@ function parseRehydrate(blob, allIssues) {
   const ctxIn = blob.reworkContext && typeof blob.reworkContext === 'object' ? blob.reworkContext : {}
   for (const [k, v] of Object.entries(ctxIn)) {
     const nk = Number(k)
-    if (!Number.isFinite(nk) || mergedSet.has(nk) || !v || typeof v.reason !== 'string') continue
+    if (!Number.isFinite(nk) || mergedSet.has(nk) || droppedSet.has(nk) || !v || typeof v.reason !== 'string') continue
     reworkContext[String(nk)] = { reason: v.reason, head: typeof v.head === 'string' && SHA_RE.test(v.head) ? v.head : null }
   }
 
@@ -395,7 +403,7 @@ function parseRehydrate(blob, allIssues) {
   const idleRounds = clampNonNeg(blob.idleRounds)
   const groupsRun = clampNonNeg(blob.groupsRun)
 
-  return { merged, pending, reworkCount, reworkContext, flightMerges, idleRounds, groupsRun }
+  return { merged, pending, reworkCount, reworkContext, flightMerges, idleRounds, groupsRun, droppedPending }
 }
 
 // A git object name, abbreviated or full. The loop uses the same test before comparing heads.
@@ -2573,7 +2581,7 @@ const params = parseArgs(typeof args !== 'undefined' ? args : undefined) // #1: 
 // #1543: the engine's own fingerprint. bundle.mjs replaces this placeholder with the md5 of the bundle taken with the
 // placeholder still in it. Unbundled, it stays a non-hash and persist:terminal is told to write null: the agent is
 // never asked to find the engine script.
-const ENGINE_FINGERPRINT = '02cd400ada1a31b85c591d2742df8c1c'
+const ENGINE_FINGERPRINT = '27079e1a504a014fc78253bfd660d6c3'
 const WAVE_ID = params.waveId ?? 'W-?'
 const TARGET_REPO = params.targetRepo ?? 'Wave-Engineering/ccwork-testtarget' // owner/repo for gh -R scoping
 const TARGET_REPO_DIR = params.targetRepoDir ?? '/home/bakerb/sandbox/github/ccwork-testtarget' // clone the worktrees attach to
@@ -3598,6 +3606,16 @@ let halt = null // null = still converging; else a HOLD reason (NEVER a success)
 const allConcerns = []
 const allDeferrals = []
 const reconcileAppliedFixes = [] // #1213: code reconcile changed on one flight's behalf
+
+// #1567: the launch's issue list decides what the wave runs. A checkpoint `pending` entry outside it (the issues
+// were renumbered between launches, or the wave was narrowed) was not scheduled; say so once, where the run's report
+// carries it, so the operator sees a renumber instead of a refusal with no cause. Nothing halts: the list is a
+// deliberate input. The first persist overwrites the checkpoint from the loop's state, so the entry leaves the file.
+if ((seed.droppedPending || []).length) {
+  const dropped = seed.droppedPending.map((n) => `#${n}`).join(', ')
+  log(`[#1567] the checkpoint ${blobPath(STATE_REPO_DIR, WAVE_ID)} lists ${dropped} as pending, but this launch's issues are [${ALL_ISSUES.join(', ')}]: not scheduled, dropped from the checkpoint. If the issues were renumbered or removed on purpose that is expected; if not, relaunch with the full issue list.`)
+  for (const n of seed.droppedPending) allConcerns.push({ issue: n, concern: `#${n} was pending in the checkpoint but is not in this launch's issues [${ALL_ISSUES.join(', ')}]: not run, dropped from the checkpoint (renumbered or removed?)` })
+}
 
 // #1539: make the re-open DURABLE now. Until the first iteration persists, it lives only in this run's memory, and a
 // relaunch WITHOUT the arg would read the blob (merged, nothing pending) and promote without the fix.
