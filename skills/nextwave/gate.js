@@ -853,6 +853,11 @@ export function flightCiPrompt({ waveId, issue, branch, worktree, kahunaBranch, 
 // Known risk, kept: a new head is not new content, so a rework flight whose "fix" reverts its own
 // commit reads as merged too. A net-change guard would refuse the real resume after cleanupMerged has
 // removed the merged flight's branch (its recreated worktree carries no net change), so the trust stays.
+// #1562: the reason flightCiVerdict gives a CI-red flight. The loop classifies a persisted rework reason by
+// this prefix (a CI red may be cleared by the kahuna merge alone; a reconcile or review rejection may not), so
+// the producer and the classifier share one constant. The reason survives a resume as plain text.
+export const CI_RED_REASON_PREFIX = 'CI red on head '
+export const isCiRedReason = (reason) => typeof reason === 'string' && reason.startsWith(CI_RED_REASON_PREFIX)
 const FLIGHT_IGNORED_CONCLUSIONS = new Set(['skipped', 'neutral'])
 // A flight PR into kahuna/* gets no run at all when the repo's CI triggers only on PRs into main.
 const noRunHint = (error) => (/^No CI run found/i.test(String(error))
@@ -898,7 +903,7 @@ export function flightCiVerdict(ev, issue, flightHead, status, rework = false) {
   const isRed = fs === 'failure' || fs === 'failed'
   if (isRed && jobs.length > 0 && jobs.every((j) => j.conclusion === 'failure' && ran(j))) {
     const names = jobs.map((j) => j.name || '(unnamed)').join(', ')
-    return out('needs_rework', `CI red on head ${flightHead.slice(0, 8)}: failed jobs ${names}${w.url ? ` (${w.url})` : ''}`)
+    return out('needs_rework', `${CI_RED_REASON_PREFIX}${flightHead.slice(0, 8)}: failed jobs ${names}${w.url ? ` (${w.url})` : ''}`)
   }
   // #1357: CI cannot start for this head (a criss-cross base, a hard blocker): fail fast, naming why.
   // After every graded rule, so a run the agent waited on anyway still decides.
