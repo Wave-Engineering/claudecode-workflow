@@ -26,6 +26,15 @@
 // reboot-surviving), alongside the wave the worktrees attach to.
 export const statusDir = (targetRepoDir) => `${targetRepoDir}/.claude/status`
 
+// #1558: ONE live wave per target clone. Two waves in one clone are not a supported mode, and the worktree
+// setup's crash-recovery sweep deletes every other wave's worktrees, so a second wave used to destroy the
+// first one's live flights. The clone carries one lock file instead. Its first line is the id of the wave that
+// holds it and its modification time is that wave's heartbeat (the setup node of each group refreshes it, the
+// terminal node releases it). A lock older than LIVE_WAVE_TTL_MIN minutes is a wave that died without releasing
+// it. This is a fail-loud backstop for a dispatch that started two waves in one clone, not concurrency support.
+export const LIVE_WAVE_TTL_MIN = 360
+export const liveWaveLockPath = (targetRepoDir) => `${targetRepoDir}/.claude/.worktrees/.live-wave`
+
 // One blob file per wave. Sanitize the wave id for a filesystem-safe name (W-3 → W-3,
 // but a slash-bearing id can't become a path separator).
 export const blobPath = (targetRepoDir, waveId) =>
@@ -259,6 +268,11 @@ export function persistTerminalPrompt({ waveId, targetRepo, targetRepoDir, state
     `       Base entry (do NOT change these fields; only ADD files_touched + engine_fingerprint):`,
     ``,
     JSON.stringify(trajectoryEntry, null, 2),
+    ``,
+    `STEP 4 — release the clone's live-wave lock (#1558), best-effort: this wave is no longer running, whatever its disposition.`,
+    `  The lock is ${liveWaveLockPath(targetRepoDir)}. Remove it ONLY if its first line is exactly "${waveId}":`,
+    `    [ "$(head -n 1 ${liveWaveLockPath(targetRepoDir)} 2>/dev/null)" = "${waveId}" ] && rm -f ${liveWaveLockPath(targetRepoDir)}`,
+    `  If it names another wave, or there is no lock, leave it alone: it is not yours (this wave may be the one that was refused).`,
     ``,
     `Return: persisted (true if the blob was written), disposition ("${disposition}"), path ("${path}"),`,
     `trajectory_appended (true if STEP 3's CLI upsert succeeded), notes (1-2 sentences; include any tool`,

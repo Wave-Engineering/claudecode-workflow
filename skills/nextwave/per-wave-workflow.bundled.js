@@ -44,6 +44,15 @@ export const meta = {
 // reboot-surviving), alongside the wave the worktrees attach to.
 const statusDir = (targetRepoDir) => `${targetRepoDir}/.claude/status`
 
+// #1558: ONE live wave per target clone. Two waves in one clone are not a supported mode, and the worktree
+// setup's crash-recovery sweep deletes every other wave's worktrees, so a second wave used to destroy the
+// first one's live flights. The clone carries one lock file instead. Its first line is the id of the wave that
+// holds it and its modification time is that wave's heartbeat (the setup node of each group refreshes it, the
+// terminal node releases it). A lock older than LIVE_WAVE_TTL_MIN minutes is a wave that died without releasing
+// it. This is a fail-loud backstop for a dispatch that started two waves in one clone, not concurrency support.
+const LIVE_WAVE_TTL_MIN = 360
+const liveWaveLockPath = (targetRepoDir) => `${targetRepoDir}/.claude/.worktrees/.live-wave`
+
 // One blob file per wave. Sanitize the wave id for a filesystem-safe name (W-3 → W-3,
 // but a slash-bearing id can't become a path separator).
 const blobPath = (targetRepoDir, waveId) =>
@@ -277,6 +286,11 @@ function persistTerminalPrompt({ waveId, targetRepo, targetRepoDir, stateRepoDir
     `       Base entry (do NOT change these fields; only ADD files_touched + engine_fingerprint):`,
     ``,
     JSON.stringify(trajectoryEntry, null, 2),
+    ``,
+    `STEP 4 — release the clone's live-wave lock (#1558), best-effort: this wave is no longer running, whatever its disposition.`,
+    `  The lock is ${liveWaveLockPath(targetRepoDir)}. Remove it ONLY if its first line is exactly "${waveId}":`,
+    `    [ "$(head -n 1 ${liveWaveLockPath(targetRepoDir)} 2>/dev/null)" = "${waveId}" ] && rm -f ${liveWaveLockPath(targetRepoDir)}`,
+    `  If it names another wave, or there is no lock, leave it alone: it is not yours (this wave may be the one that was refused).`,
     ``,
     `Return: persisted (true if the blob was written), disposition ("${disposition}"), path ("${path}"),`,
     `trajectory_appended (true if STEP 3's CLI upsert succeeded), notes (1-2 sentences; include any tool`,
@@ -584,6 +598,20 @@ function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch,
     `awaited step before the parallel workers run — workers are HANDED a path, they never create one (§4.2).`,
     `Do NOT implement anything. Operate in the TARGET clone: ${targetRepoDir}.`,
     ``,
+    `STEP 0A — LIVE-WAVE GUARD (#1558). Run this FIRST, before STEP 0 and before anything else: two waves must never run in this clone at`,
+    `  once, and STEP 0 below deletes every other wave's worktrees. The clone has ONE lock file, ${liveWaveLockPath(targetRepoDir)}. Its first line`,
+    `  is the id of the wave that holds it, and its modification time is that wave's heartbeat. Run:`,
+    `    mkdir -p ${targetRepoDir}/.claude/.worktrees`,
+    `    owner=$(head -n 1 ${liveWaveLockPath(targetRepoDir)} 2>/dev/null)`,
+    `    find ${liveWaveLockPath(targetRepoDir)} -mmin -${LIVE_WAVE_TTL_MIN} 2>/dev/null   # prints the path only if the lock is fresher than ${LIVE_WAVE_TTL_MIN} minutes`,
+    `  • The lock exists, $owner is not empty and is NOT "${waveId}", AND that find printed the path → ANOTHER WAVE IS LIVE in this clone.`,
+    `    Do NOT sweep, prune, fetch, create or remove anything, and do NOT touch the lock. Return "worktrees" as {} and list EVERY issue of this`,
+    `    group [${group.join(', ')}] under "blocked" as {issue, reason}, the reason beginning exactly "live-wave: " and then naming $owner,`,
+    `    the lock path, and its age in minutes (from stat -c %Y), and saying that two waves cannot share a clone: wait for that wave to`,
+    `    return, or, if it is dead, remove the lock file and launch again.`,
+    `  • Otherwise (no lock, the lock is this wave's own, or the find printed nothing, so its holder died without releasing it) → this wave`,
+    `    holds the clone: printf '%s\\n' "${waveId}" > ${liveWaveLockPath(targetRepoDir)}   (that also refreshes the heartbeat), then go on to STEP 0.`,
+    ``,
     `STEP 0 — crash-recovery sweep (§4.3): prune stale registrations and remove any PRIOR wave's worktree`,
     `  dirs under ${targetRepoDir}/.claude/.worktrees/ whose stem is NOT wave-${safeWaveId(waveId)} (the`,
     `  CURRENT wave's dir is PRESERVED + re-attached, not swept). Run: git -C ${targetRepoDir} worktree prune.`,
@@ -639,6 +667,7 @@ function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch,
     `e.g. ${JSON.stringify(Object.fromEntries(pairs.map((p) => [String(p.issue), p.path])))}.`,
     `Also "blocked" (#1554): an array of {issue, reason}, ONLY for an issue you could not set up because the server could not be read.`,
     `  The wave halts on any entry, so never put an issue there that you did set up, and never leave one out of both lists. Omit it, or [], when none.`,
+    `  Also (#1558): when STEP 0A found another wave live, EVERY issue of the group goes there with a "live-wave: ..." reason, and "worktrees" is {}.`,
     ...(rework.length
       ? [
           `Also "conflicts": an object mapping the string issue number to its conflicted file list, ONLY for issues whose merge conflicted (omit it or leave it {} when none did).`,
@@ -2536,7 +2565,7 @@ const params = parseArgs(typeof args !== 'undefined' ? args : undefined) // #1: 
 // #1543: the engine's own fingerprint. bundle.mjs replaces this placeholder with the md5 of the bundle taken with the
 // placeholder still in it. Unbundled, it stays a non-hash and persist:terminal is told to write null: the agent is
 // never asked to find the engine script.
-const ENGINE_FINGERPRINT = '752c08a4cead334fef633b7780813af7'
+const ENGINE_FINGERPRINT = 'aea3f65f463861fc618d31ee904f2e03'
 const WAVE_ID = params.waveId ?? 'W-?'
 const TARGET_REPO = params.targetRepo ?? 'Wave-Engineering/ccwork-testtarget' // owner/repo for gh -R scoping
 const TARGET_REPO_DIR = params.targetRepoDir ?? '/home/bakerb/sandbox/github/ccwork-testtarget' // clone the worktrees attach to
@@ -3595,6 +3624,10 @@ while (true) {
   const { map: wtMap, blocked: wtBlocked } = await setupWorktrees(group) // SEAM #686 (idempotent)
   // #1554: no flight is dispatched into a worktree the node could not set up. HOLD with the reason, before
   // anything launched (so `exitedBeforeDispatch` stays true when this is the first group).
+  // #1558: another wave holds this clone (the setup node's STEP 0A found a fresh lock). That is one named exit with one
+  // reason, never one entry per issue, and it is also before anything launched. Nothing was swept, so the other wave is untouched.
+  const liveWave = wtBlocked.find((b) => String(b.reason).startsWith('live-wave:'))
+  if (liveWave) { halt = `live-wave-refused:${String(liveWave.reason).slice(0, 300)}`; break }
   if (wtBlocked.length) { halt = `worktree-setup-blocked:${wtBlocked.map((b) => `#${b.issue} (${String(b.reason).slice(0, 160)})`).join(', ')}`; break }
   groupsDispatched++
 

@@ -1205,6 +1205,10 @@ while (true) {
   const { map: wtMap, blocked: wtBlocked } = await setupWorktrees(group) // SEAM #686 (idempotent)
   // #1554: no flight is dispatched into a worktree the node could not set up. HOLD with the reason, before
   // anything launched (so `exitedBeforeDispatch` stays true when this is the first group).
+  // #1558: another wave holds this clone (the setup node's STEP 0A found a fresh lock). That is one named exit with one
+  // reason, never one entry per issue, and it is also before anything launched. Nothing was swept, so the other wave is untouched.
+  const liveWave = wtBlocked.find((b) => String(b.reason).startsWith('live-wave:'))
+  if (liveWave) { halt = `live-wave-refused:${String(liveWave.reason).slice(0, 300)}`; break }
   if (wtBlocked.length) { halt = `worktree-setup-blocked:${wtBlocked.map((b) => `#${b.issue} (${String(b.reason).slice(0, 160)})`).join(', ')}`; break }
   groupsDispatched++
 

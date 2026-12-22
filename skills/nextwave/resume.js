@@ -23,7 +23,7 @@
 //   - the worker half (status:"already-present") and the reconcile half ("skip if already in
 //     kahuna") live in the workflow's agent prompts; this module supplies the structural pieces.
 
-import { blobPath, statusDir } from './wave-status.js'
+import { blobPath, statusDir, liveWaveLockPath, LIVE_WAVE_TTL_MIN } from './wave-status.js'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PURE — the rehydrate read-back half (no I/O, no agent; fully unit-testable).
@@ -297,6 +297,20 @@ export function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahuna
     `awaited step before the parallel workers run — workers are HANDED a path, they never create one (§4.2).`,
     `Do NOT implement anything. Operate in the TARGET clone: ${targetRepoDir}.`,
     ``,
+    `STEP 0A — LIVE-WAVE GUARD (#1558). Run this FIRST, before STEP 0 and before anything else: two waves must never run in this clone at`,
+    `  once, and STEP 0 below deletes every other wave's worktrees. The clone has ONE lock file, ${liveWaveLockPath(targetRepoDir)}. Its first line`,
+    `  is the id of the wave that holds it, and its modification time is that wave's heartbeat. Run:`,
+    `    mkdir -p ${targetRepoDir}/.claude/.worktrees`,
+    `    owner=$(head -n 1 ${liveWaveLockPath(targetRepoDir)} 2>/dev/null)`,
+    `    find ${liveWaveLockPath(targetRepoDir)} -mmin -${LIVE_WAVE_TTL_MIN} 2>/dev/null   # prints the path only if the lock is fresher than ${LIVE_WAVE_TTL_MIN} minutes`,
+    `  • The lock exists, $owner is not empty and is NOT "${waveId}", AND that find printed the path → ANOTHER WAVE IS LIVE in this clone.`,
+    `    Do NOT sweep, prune, fetch, create or remove anything, and do NOT touch the lock. Return "worktrees" as {} and list EVERY issue of this`,
+    `    group [${group.join(', ')}] under "blocked" as {issue, reason}, the reason beginning exactly "live-wave: " and then naming $owner,`,
+    `    the lock path, and its age in minutes (from stat -c %Y), and saying that two waves cannot share a clone: wait for that wave to`,
+    `    return, or, if it is dead, remove the lock file and launch again.`,
+    `  • Otherwise (no lock, the lock is this wave's own, or the find printed nothing, so its holder died without releasing it) → this wave`,
+    `    holds the clone: printf '%s\\n' "${waveId}" > ${liveWaveLockPath(targetRepoDir)}   (that also refreshes the heartbeat), then go on to STEP 0.`,
+    ``,
     `STEP 0 — crash-recovery sweep (§4.3): prune stale registrations and remove any PRIOR wave's worktree`,
     `  dirs under ${targetRepoDir}/.claude/.worktrees/ whose stem is NOT wave-${safeWaveId(waveId)} (the`,
     `  CURRENT wave's dir is PRESERVED + re-attached, not swept). Run: git -C ${targetRepoDir} worktree prune.`,
@@ -352,6 +366,7 @@ export function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahuna
     `e.g. ${JSON.stringify(Object.fromEntries(pairs.map((p) => [String(p.issue), p.path])))}.`,
     `Also "blocked" (#1554): an array of {issue, reason}, ONLY for an issue you could not set up because the server could not be read.`,
     `  The wave halts on any entry, so never put an issue there that you did set up, and never leave one out of both lists. Omit it, or [], when none.`,
+    `  Also (#1558): when STEP 0A found another wave live, EVERY issue of the group goes there with a "live-wave: ..." reason, and "worktrees" is {}.`,
     ...(rework.length
       ? [
           `Also "conflicts": an object mapping the string issue number to its conflicted file list, ONLY for issues whose merge conflicted (omit it or leave it {} when none did).`,

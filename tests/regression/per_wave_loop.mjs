@@ -608,6 +608,31 @@ await check('#1554: an issue the setup node lists under `blocked` halts the wave
   assert.ok(String(run.result.reason).includes('before dispatching any group'), `a first-group halt says nothing launched: ${run.result.reason}`)
 })
 
+// ── #1558: one live wave per clone ───────────────────────────────────────────────────────────────────
+// Two waves in one clone are not a supported mode, and the setup sweep deletes every other wave's worktrees. The setup
+// node's STEP 0A refuses when another wave's fresh lock is in the clone; the loop turns that into one named exit.
+await check('#1558: a setup node that finds another wave live halts the wave live-wave-refused, once, before any flight', async () => {
+  const reason = 'live-wave: P1W1 holds /nonexistent/harness-target/.claude/.worktrees/.live-wave (12 min old); two waves cannot share a clone'
+  const run = await runPerWave({ args: { ...RETRY_ARGS, dispatch: 'fan' }, responder: only({ 'worktrees:*': { worktrees: {}, blocked: [31, 33].map((issue) => ({ issue, reason })) } }) })
+  assertHalted(run, 'live-wave-refused:live-wave: P1W1 holds')
+  assert.ok(!run.result.haltReason.includes('worktree-setup-blocked'), 'its own exit, not the server-unreadable one')
+  assert.equal((run.result.haltReason.match(/live-wave: P1W1/g) || []).length, 1, `named once, not once per issue: ${run.result.haltReason}`)
+  assert.ok(!run.calls.some((c) => c.label.startsWith('flight')), 'no flight was dispatched')
+  assert.ok(String(run.result.reason).includes('before dispatching any group'), String(run.result.reason))
+})
+
+await check('#1558: the setup prompt runs the live-wave guard first, with the lock path and the freshness window; the terminal prompt releases only its own lock', async () => {
+  const run = await runPerWave({ args: RETRY_ARGS })
+  const setup = run.calls.find((c) => c.label.startsWith('worktrees:')).prompt
+  const lock = '/nonexistent/harness-target/.claude/.worktrees/.live-wave'
+  assert.ok(setup.includes('STEP 0A — LIVE-WAVE GUARD (#1558)') && setup.includes(lock), 'the guard names the lock')
+  assert.ok(setup.indexOf('STEP 0A') < setup.indexOf('STEP 0 — crash-recovery sweep'), 'the guard runs before the sweep')
+  assert.ok(setup.includes('-mmin -360') && setup.includes('"live-wave: "'), 'a freshness window and the reason prefix the loop reads')
+  assert.ok(setup.includes('printf \'%s\\n\' "P1W2" >'), 'it takes the lock for this wave (and refreshes it)')
+  const [terminal] = terminalPrompt(run.calls)
+  assert.ok(terminal.includes('STEP 4 — release the clone\'s live-wave lock (#1558)') && terminal.includes(`= "P1W2" ] && rm -f ${lock}`), 'the terminal node removes the lock only when it is this wave\'s')
+})
+
 await check('#1560: a flight that returns `blocked` halts the wave by name in that round, not re-dispatched into thrash', async () => {
   const notes = 'fetched bj-increments#1, not this wave\'s project'
   const run = await runPerWave({ responder: only({ 'flight:#1': { issue: 1, status: 'blocked', head_sha: '9'.repeat(40), notes } }) })
