@@ -219,6 +219,12 @@ function persistTerminalPrompt({ waveId, targetRepo, targetRepoDir, stateRepoDir
     `campaign that is the campaign branch, not the protected branch (#1052). The wave-completion`,
     `record is what lets the campaign advance and prune on resume; it is NOT a delivery claim.`,
     ``,
+    `STEP 0 — release the clone's live-wave lock (#1558), FIRST and best-effort: this wave is no longer running, whatever its disposition, and a`,
+    `  later step that fails must not leave the next wave of a campaign locked out. The lock is ${liveWaveLockPath(targetRepoDir)}. Remove it ONLY if`,
+    `  its first line is exactly "${waveId}":`,
+    `    [ "$(head -n 1 ${liveWaveLockPath(targetRepoDir)} 2>/dev/null)" = "${waveId}" ] && rm -f ${liveWaveLockPath(targetRepoDir)}`,
+    `  If it names another wave, or there is no lock, leave it alone: it is not yours (this wave may be the one that was refused).`,
+    ``,
     ...(disposition === 'promoted'
       ? [
           `STEP 1 — wave-completion record (idempotent, PROMOTED): the wave landed on ${integrationBase},`,
@@ -286,11 +292,6 @@ function persistTerminalPrompt({ waveId, targetRepo, targetRepoDir, stateRepoDir
     `       Base entry (do NOT change these fields; only ADD files_touched + engine_fingerprint):`,
     ``,
     JSON.stringify(trajectoryEntry, null, 2),
-    ``,
-    `STEP 4 — release the clone's live-wave lock (#1558), best-effort: this wave is no longer running, whatever its disposition.`,
-    `  The lock is ${liveWaveLockPath(targetRepoDir)}. Remove it ONLY if its first line is exactly "${waveId}":`,
-    `    [ "$(head -n 1 ${liveWaveLockPath(targetRepoDir)} 2>/dev/null)" = "${waveId}" ] && rm -f ${liveWaveLockPath(targetRepoDir)}`,
-    `  If it names another wave, or there is no lock, leave it alone: it is not yours (this wave may be the one that was refused).`,
     ``,
     `Return: persisted (true if the blob was written), disposition ("${disposition}"), path ("${path}"),`,
     `trajectory_appended (true if STEP 3's CLI upsert succeeded), notes (1-2 sentences; include any tool`,
@@ -609,8 +610,14 @@ function setupWorktreesPrompt({ waveId, targetRepo, targetRepoDir, kahunaBranch,
     `    group [${group.join(', ')}] under "blocked" as {issue, reason}, the reason beginning exactly "live-wave: " and then naming $owner,`,
     `    the lock path, and its age in minutes (from stat -c %Y), and saying that two waves cannot share a clone: wait for that wave to`,
     `    return, or, if it is dead, remove the lock file and launch again.`,
-    `  • Otherwise (no lock, the lock is this wave's own, or the find printed nothing, so its holder died without releasing it) → this wave`,
-    `    holds the clone: printf '%s\\n' "${waveId}" > ${liveWaveLockPath(targetRepoDir)}   (that also refreshes the heartbeat), then go on to STEP 0.`,
+    `  • Otherwise (no lock, the lock is this wave's own, or the find printed nothing, so its holder died without releasing it) → TAKE the lock,`,
+    `    atomically, because another wave may be starting in this clone at this very moment. If the lock exists and $owner is not "${waveId}", it is`,
+    `    a dead holder's: rm -f it first. Then run this ONE command and read its last line:`,
+    `    ( set -C; printf '%s\\n' "${waveId}" > ${liveWaveLockPath(targetRepoDir)} ) 2>/dev/null; [ "$(head -n 1 ${liveWaveLockPath(targetRepoDir)} 2>/dev/null)" = "${waveId}" ] && touch ${liveWaveLockPath(targetRepoDir)} && echo held || echo LOST`,
+    `    set -C (noclobber) makes the write fail when the file already exists, so of two waves racing for a free clone exactly one creates it, and`,
+    `    the touch refreshes the heartbeat of a lock that is already this wave's own. "held" → go on to STEP 0. "LOST" → another wave took the`,
+    `    lock first: refuse exactly as in the first bullet (do not sweep, return every issue under "blocked" with the "live-wave: " reason, $owner being`,
+    `    the first line the lock holds now).`,
     ``,
     `STEP 0 — crash-recovery sweep (§4.3): prune stale registrations and remove any PRIOR wave's worktree`,
     `  dirs under ${targetRepoDir}/.claude/.worktrees/ whose stem is NOT wave-${safeWaveId(waveId)} (the`,
@@ -2565,7 +2572,7 @@ const params = parseArgs(typeof args !== 'undefined' ? args : undefined) // #1: 
 // #1543: the engine's own fingerprint. bundle.mjs replaces this placeholder with the md5 of the bundle taken with the
 // placeholder still in it. Unbundled, it stays a non-hash and persist:terminal is told to write null: the agent is
 // never asked to find the engine script.
-const ENGINE_FINGERPRINT = 'aea3f65f463861fc618d31ee904f2e03'
+const ENGINE_FINGERPRINT = 'f5f5afd033ddb4ee9d049ac1e2207df0'
 const WAVE_ID = params.waveId ?? 'W-?'
 const TARGET_REPO = params.targetRepo ?? 'Wave-Engineering/ccwork-testtarget' // owner/repo for gh -R scoping
 const TARGET_REPO_DIR = params.targetRepoDir ?? '/home/bakerb/sandbox/github/ccwork-testtarget' // clone the worktrees attach to

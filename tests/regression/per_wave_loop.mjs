@@ -628,9 +628,11 @@ await check('#1558: the setup prompt runs the live-wave guard first, with the lo
   assert.ok(setup.includes('STEP 0A — LIVE-WAVE GUARD (#1558)') && setup.includes(lock), 'the guard names the lock')
   assert.ok(setup.indexOf('STEP 0A') < setup.indexOf('STEP 0 — crash-recovery sweep'), 'the guard runs before the sweep')
   assert.ok(setup.includes('-mmin -360') && setup.includes('"live-wave: "'), 'a freshness window and the reason prefix the loop reads')
-  assert.ok(setup.includes('printf \'%s\\n\' "P1W2" >'), 'it takes the lock for this wave (and refreshes it)')
+  assert.ok(setup.includes('( set -C; printf \'%s\\n\' "P1W2" >') && setup.includes('echo held || echo LOST'), 'it takes the lock for this wave atomically (noclobber), and says whether it held it')
+  assert.ok(setup.includes('"LOST" → another wave took the'), 'a lost race is a refusal too')
   const [terminal] = terminalPrompt(run.calls)
-  assert.ok(terminal.includes('STEP 4 — release the clone\'s live-wave lock (#1558)') && terminal.includes(`= "P1W2" ] && rm -f ${lock}`), 'the terminal node removes the lock only when it is this wave\'s')
+  assert.ok(terminal.includes('STEP 0 — release the clone\'s live-wave lock (#1558)') && terminal.includes(`= "P1W2" ] && rm -f ${lock}`), 'the terminal node removes the lock only when it is this wave\'s')
+  assert.ok(terminal.indexOf('STEP 0 — release') < terminal.indexOf('STEP 1 — wave-completion record'), 'and it does so first, so a later failure cannot strand the lock')
 })
 
 await check('#1560: a flight that returns `blocked` halts the wave by name in that round, not re-dispatched into thrash', async () => {

@@ -52,7 +52,7 @@ def _lines(prompt: str, start: str, stop: str) -> list[str]:
     """The indented shell lines of a prompt section that begins at `start` and ends before `stop`."""
     a = prompt.index(start)
     b = prompt.index(stop, a)
-    return [ln.strip() for ln in prompt[a:b].splitlines() if re.match(r"^\s{4}\S", ln)]
+    return [ln.strip() for ln in prompt[a:b].splitlines() if re.match(r"^\s{4}(mkdir |owner=|find |\( set -C)", ln)]
 
 
 def _sh(cmd: str) -> subprocess.CompletedProcess:
@@ -119,15 +119,48 @@ def test_a_lock_older_than_the_window_is_a_dead_holder(clone):
     assert _probe(clone, "P2W1")[1] == str(_lock(clone))
 
 
-def test_taking_the_lock_writes_the_wave_id_and_refreshes_the_heartbeat(clone):
+def _take(clone: Path, wave: str) -> str:
+    """Run the prompt's ONE take-the-lock command as the agent would, and return its last output line."""
+    cmds = _lines(_setup_prompt(clone, wave), "STEP 0A", "STEP 0 —")
+    take = [c for c in cmds if c.startswith("( set -C;")]
+    assert len(take) == 1, cmds
+    out = _sh(f"mkdir -p {_lock(clone).parent}\n{take[0]}")
+    return out.stdout.strip().splitlines()[-1]
+
+
+def test_taking_a_free_lock_writes_the_wave_id(clone):
+    assert _take(clone, "P2W1") == "held"
+    assert _lock(clone).read_text() == "P2W1\n"
+    assert _probe(clone, "P3W1")[1] == str(_lock(clone)), "a lock just written is fresh"
+
+
+def test_taking_a_dead_holders_lock_after_removing_it(clone):
     _lock(clone).parent.mkdir(parents=True)
     _lock(clone).write_text("P1W1\n")
     _age(_lock(clone), TTL + 5)
-    take = re.search(r"printf '%s\\n' \"P2W1\" > (\S+)", _setup_prompt(clone, "P2W1"))
-    assert take and take.group(1) == str(_lock(clone))
-    assert _sh(f"printf '%s\\n' \"P2W1\" > {take.group(1)}").returncode == 0
+    _lock(clone).unlink()  # the prompt tells the agent to rm -f a lock whose owner is not this wave
+    assert _take(clone, "P2W1") == "held"
     assert _lock(clone).read_text() == "P2W1\n"
-    assert _probe(clone, "P3W1")[1] == str(_lock(clone)), "a lock just written is fresh"
+
+
+def test_taking_the_lock_of_this_wave_refreshes_its_heartbeat(clone):
+    _lock(clone).parent.mkdir(parents=True)
+    _lock(clone).write_text("P2W1\n")
+    _age(_lock(clone), TTL + 5)
+    assert _probe(clone, "P2W1")[1] == "", "stale before"
+    assert _take(clone, "P2W1") == "held"
+    assert _lock(clone).read_text() == "P2W1\n"
+    assert _probe(clone, "P2W1")[1] == str(_lock(clone)), "the touch made it fresh"
+
+
+def test_a_wave_that_loses_the_race_is_told_so_and_changes_nothing(clone):
+    """Two waves start together: both probed an empty clone, one created the lock first. The other must see LOST."""
+    _lock(clone).parent.mkdir(parents=True)
+    _lock(clone).write_text("P1W1\n")  # P1W1 won the race
+    before = _lock(clone).stat().st_mtime
+    assert _take(clone, "P2W1") == "LOST"
+    assert _lock(clone).read_text() == "P1W1\n", "noclobber: the winner's lock is untouched"
+    assert _lock(clone).stat().st_mtime == before
 
 
 def _release_cmd(clone: Path, wave: str) -> str:
